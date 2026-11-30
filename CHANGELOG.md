@@ -4,6 +4,8 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.0.1] - 2026-11-30
+
 ### Adicionado
 - O Chromium entra na lista de navegadores (macOS e Linux, comandos `chromium` e `chromium-browser`), com o modo visitante. O Granted o grava como `CHROMIUM`.
 
