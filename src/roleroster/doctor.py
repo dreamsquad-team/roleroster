@@ -141,7 +141,7 @@ def check_browser():
     if not key:
         return [Result(WARN, "Navegador ainda não escolhido", "role browser")]
     if key == "none":
-        hint = "instale Chrome, Brave, Firefox ou Edge e rode role browser"
+        hint = "instale Chrome, Brave, Firefox, Edge ou Chromium e rode role browser"
         return [Result(WARN, "Nenhum navegador compatível foi encontrado na configuração", hint)]
     path = os.environ.get("ROLEROSTER_BROWSER_PATH", "")
     label = browsers.LABELS.get(key, key)

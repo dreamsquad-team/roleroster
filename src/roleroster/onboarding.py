@@ -287,7 +287,7 @@ def ask_browser(console, path):
     """
     found = browsers.installed()
     if not found:
-        console.note("Nenhum navegador compatível encontrado (Chrome, Brave, Firefox ou Edge).")
+        console.note("Nenhum navegador compatível encontrado (Chrome, Brave, Firefox, Edge ou Chromium).")
         console.note("Instale um e rode role browser.")
         confluence.save_env({"ROLEROSTER_BROWSER": "none"}, path=path)
         return

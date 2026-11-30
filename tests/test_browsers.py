@@ -10,6 +10,24 @@ from roleroster import browsers
 
 
 class FindTest(unittest.TestCase):
+    def test_chromium_is_found_by_either_linux_command_and_on_macos(self):
+        for command in ("chromium", "chromium-browser"):
+            with mock.patch.object(browsers.sys, "platform", "linux"), \
+                 mock.patch.object(browsers.shutil, "which", side_effect=lambda c, found=command: f"/usr/bin/{c}" if c == found else None):
+                self.assertEqual(browsers.find("chromium"), f"/usr/bin/{command}")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(browsers.sys, "platform", "darwin"), \
+             mock.patch.object(browsers.Path, "home", return_value=Path(tmp)):
+            executable = Path(tmp) / "Applications" / browsers.MAC_EXECUTABLES["chromium"]
+            executable.parent.mkdir(parents=True)
+            executable.write_text("")
+            self.assertTrue(browsers.find("chromium").endswith(browsers.MAC_EXECUTABLES["chromium"]))
+
+    def test_chromium_gets_the_guest_window_like_the_other_chromium_browsers(self):
+        self.assertIn("chromium", browsers.CHROMIUM_FAMILY)
+        with mock.patch.object(browsers.sys, "platform", "linux"):
+            command = browsers.launch_command("/usr/bin/chromium", "/d", "https://x")
+        self.assertEqual(command[:2], ["/usr/bin/chromium", "--user-data-dir=/d"])
+
     def test_macos_finds_the_app_in_applications_or_the_user_applications(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(browsers.sys, "platform", "darwin"), \
                 mock.patch.object(Path, "home", return_value=Path(tmp)):
@@ -36,7 +54,7 @@ class FindTest(unittest.TestCase):
             self.assertEqual([k for k, _, _ in browsers.installed()], ["chrome", "edge"])
 
     def test_only_the_four_agreed_browsers(self):
-        self.assertEqual([k for k, _ in browsers.BROWSERS], ["chrome", "brave", "firefox", "edge"])
+        self.assertEqual([k for k, _ in browsers.BROWSERS], ["chrome", "brave", "firefox", "edge", "chromium"])
 
 
 class GuestTest(unittest.TestCase):

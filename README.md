@@ -232,12 +232,12 @@ O e-mail precisa ser o da conta Atlassian. Se o Confluence recusar o token, o ro
 
 ### Navegador e console
 
-Na primeira configuração, ou depois com `role browser`, você escolhe o navegador do console e o do login SSO (Chrome, Brave, Firefox ou Edge) e como as contas abrem no console.
+Na primeira configuração, ou depois com `role browser`, você escolhe o navegador do console e o do login SSO (Chrome, Brave, Firefox, Edge ou Chromium) e como as contas abrem no console.
 
 | Modo | O que faz |
 |---|---|
 | Perfil fixo (padrão) | todas as contas abrem num mesmo perfil do navegador, de nome `AWS` |
-| Visitante | cada `role console` abre uma janela isolada, num diretório de dados descartável. Não cria perfil, e várias contas ficam abertas ao mesmo tempo. Só Chrome, Brave e Edge |
+| Visitante | cada `role console` abre uma janela isolada, num diretório de dados descartável. Não cria perfil, e várias contas ficam abertas ao mesmo tempo. Só Chrome, Brave, Edge e Chromium |
 | Um perfil por conta | o padrão do Granted, que cria um perfil do navegador para cada conta |
 
 O Firefox ignora o modo. O Granted abre cada conta num container e precisa da [extensão do Granted](https://addons.mozilla.org/en-GB/firefox/addon/granted). As janelas do modo visitante ficam em `ROLEROSTER_HOME/browser`, e as com mais de 2 dias são apagadas na próxima abertura.
