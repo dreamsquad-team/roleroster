@@ -184,7 +184,7 @@ def load_env_file(path=ENV_PATH):
     """
     if not path.exists():
         return
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line.startswith("export "):
             line = line[len("export "):]
@@ -376,7 +376,7 @@ def save_env(updates, remove=(), path=ENV_PATH):
     Troca o valor onde a variavel ja existe, acrescenta o que for novo e apaga
     as de `remove`. O resto do arquivo fica como esta.
     """
-    lines = path.read_text().splitlines() if path.exists() else []
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     written = set()
     result = []
     for line in lines:
@@ -393,7 +393,7 @@ def save_env(updates, remove=(), path=ENV_PATH):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # primeira execucao: a pasta ainda nao existe
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.")
     try:
-        with os.fdopen(fd, "w") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write("\n".join(result) + "\n")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)

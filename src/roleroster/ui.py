@@ -163,7 +163,7 @@ class Console:
             "--header=TAB marca e desmarca, Enter confirma, Esc cancela",
             f"--bind={bind}",
         ]
-        result = subprocess.run(command, input="\n".join(lines), stdout=subprocess.PIPE, text=True)
+        result = subprocess.run(command, input="\n".join(lines), stdout=subprocess.PIPE, encoding="utf-8")
         if result.returncode != 0:
             return None
         return [line.split()[-1] for line in result.stdout.splitlines() if line.strip()]

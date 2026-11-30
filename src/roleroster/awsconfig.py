@@ -237,7 +237,7 @@ def write_atomic(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config.")
     try:
-        with os.fdopen(fd, "w") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, path)
@@ -264,7 +264,7 @@ class SyncPlan:
 
 def plan_sync(config_path, source_profile, squad_ids, include_inactive=False):
     """Le o Confluence e calcula o novo config. Nao grava nada."""
-    old_text = config_path.read_text() if config_path.exists() else ""
+    old_text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
     base, auth = require_config()
     candidates, stats = fetch_candidates(base, auth, squad_ids, include_inactive)
     wanted = preset_profiles_to_write(old_text, preset.load_installed_profiles())

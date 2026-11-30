@@ -81,7 +81,7 @@ def seed_config(console, target):
     standard = aws_dir() / "config"
     if target.exists() or not standard.exists() or standard.resolve() == target.resolve():
         return
-    before, after = sync.split_managed(standard.read_text())
+    before, after = sync.split_managed(standard.read_text(encoding="utf-8"))
     seed = before + (after or "")
     if not seed.strip():
         return  # nada escrito a mao para copiar
@@ -92,7 +92,7 @@ def seed_config(console, target):
 
 
 def base_exists(config, name):
-    return config.exists() and any(p["profile"] == name for p in confluence.parse_profiles(config.read_text()))
+    return config.exists() and any(p["profile"] == name for p in confluence.parse_profiles(config.read_text(encoding="utf-8")))
 
 
 def render_initial_section(session, start_url, sso_region, region, profiles):
@@ -211,7 +211,7 @@ def ask_initial_section(console, config, path, advanced=False):
         profiles += ask_extra_profiles(console)
 
     section = render_initial_section(session, start_url, sso_region, region, profiles)
-    sync.write_atomic(config, insert_initial_section(config.read_text() if config.exists() else "", section))
+    sync.write_atomic(config, insert_initial_section(config.read_text(encoding="utf-8") if config.exists() else "", section))
     confluence.save_env({"ROLEROSTER_SOURCE_PROFILE": base_name}, path=path)
     console.ok(f"Perfil base {base_name} criado ({region}, role {role})")
 
@@ -242,7 +242,7 @@ def ask_aws_files(console, path, missing):
     standard = aws_dir() / "config"
     if set(missing) == set(FILE_KEYS):
         options = list(FILE_CHOICES)
-        if standard.exists() and sync.BEGIN in standard.read_text():
+        if standard.exists() and sync.BEGIN in standard.read_text(encoding="utf-8"):
             options[1] = (options[1][0], "já tem perfis do roleroster")
         choice = console.choose("Onde gravar os perfis?", options)
         if choice == 0:

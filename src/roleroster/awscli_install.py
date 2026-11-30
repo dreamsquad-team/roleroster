@@ -2,7 +2,8 @@
 
 macOS com Homebrew usa `brew install awscli`. No Linux baixa o instalador oficial da versao fixada
 aqui, confere o SHA-256 (fixado no pacote publicado no PyPI) e roda o `aws/install` dele em
-~/.local/aws-cli, com o link em ~/.local/bin, sem sudo. Nos demais casos mostra o guia da AWS.
+~/.local/aws-cli, com o link em ~/.local/bin, sem sudo. No Windows usa o `winget` (pede a
+permissao de administrador do proprio Windows). Nos demais casos mostra o guia da AWS.
 
 Ao subir a versao, atualize VERSION e SHA256 (baixe `awscli-exe-linux-<arq>-<versao>.zip` e rode shasum -a 256).
 """
@@ -18,7 +19,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import ui
+from . import paths, ui
 from .granted_install import InstallError, bin_dir, machine, tilde
 
 VERSION = "2.42.5"
@@ -39,17 +40,32 @@ def install_dir():
     return Path.home() / ".local" / "aws-cli"
 
 
+WINGET_ID = "Amazon.AWSCLI"
+WINGET_COMMAND = ["winget", "install", "-e", "--id", WINGET_ID, "--silent",
+                  "--accept-source-agreements", "--accept-package-agreements"]
+
+
+def windows_install_path():
+    """Onde o instalador da AWS poe o aws.exe (o PATH so muda em terminais novos)."""
+    return Path(os.environ.get("ProgramFiles") or "C:/Program Files") / "Amazon" / "AWSCLIV2" / "aws.exe"
+
+
 def executable():
     """Caminho do aws: no PATH ou em ~/.local/bin (onde o instalador oficial o liga)."""
     found = shutil.which("aws")
+    if paths.is_windows():
+        installed = windows_install_path()
+        return found or (str(installed) if installed.is_file() else None)
     local = bin_dir() / "aws"
     return found or (str(local) if local.is_file() and os.access(local, os.X_OK) else None)
 
 
 def method():
-    """'brew', 'zip' ou '' quando nao ha instalacao automatica para este sistema."""
+    """'brew', 'winget', 'zip' ou '' quando nao ha instalacao automatica para este sistema."""
     if sys.platform == "darwin":
         return "brew" if shutil.which("brew") else ""
+    if paths.is_windows():
+        return "winget" if shutil.which("winget") else ""
     return "zip" if machine() in SHA256 else ""
 
 
@@ -61,10 +77,14 @@ def zip_name():
 def describe(how):
     if how == "brew":
         return "brew install awscli"
+    if how == "winget":
+        return " ".join(WINGET_COMMAND[:5])
     return f"baixar a AWS CLI {VERSION} da AWS, conferir o SHA-256 e instalar em {tilde(install_dir())}"
 
 
 def manual_hint():
+    if paths.is_windows():
+        return f"winget install -e --id {WINGET_ID} (ou veja {DOCS_URL})"
     return "brew install awscli" if method() == "brew" else f"veja {DOCS_URL}"
 
 
@@ -129,17 +149,24 @@ def install_zip():
         extract_zip(data, tmp)
         bin_dir().mkdir(parents=True, exist_ok=True)
         command = [str(Path(tmp) / "aws" / "install"), "-i", str(install_dir()), "-b", str(bin_dir()), "--update"]
-        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+        done = subprocess.run(command, **paths.CAPTURE_TEXT, stdin=subprocess.DEVNULL, timeout=600)
     if done.returncode != 0:
         tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
         raise InstallError(f"o instalador da AWS CLI falhou: {' '.join(tail)}")
 
 
 def install_brew():
-    done = subprocess.run(["brew", "install", "awscli"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    done = subprocess.run(["brew", "install", "awscli"], **paths.CAPTURE_TEXT, stdin=subprocess.DEVNULL)
     if done.returncode != 0:
         tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
         raise InstallError(f"`brew install awscli` falhou: {' '.join(tail)}")
+
+
+def install_winget():
+    done = subprocess.run(WINGET_COMMAND, **paths.CAPTURE_TEXT, stdin=subprocess.DEVNULL, timeout=900)
+    if done.returncode != 0:
+        tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
+        raise InstallError(f"`winget install {WINGET_ID}` falhou: {' '.join(tail)}")
 
 
 def install(how=None):
@@ -148,6 +175,9 @@ def install(how=None):
     if how == "brew":
         install_brew()
         return "AWS CLI instalada com o Homebrew"
+    if how == "winget":
+        install_winget()
+        return "AWS CLI instalada com o winget (abra um terminal novo para o PATH valer)"
     if how == "zip":
         install_zip()
         return f"AWS CLI {VERSION} instalada em {tilde(install_dir())}"
@@ -188,6 +218,6 @@ def offer(console, choice=None):
         console.note(f"Instalação manual: {manual_hint()}")
         return False
     console.ok(message)
-    if not on_path():
+    if not on_path() and not paths.is_windows():  # no Windows o instalador cuida do PATH
         console.warn(f"{tilde(bin_dir())} não está no PATH. Acrescente ao seu rc: export PATH=\"$PATH:{tilde(bin_dir())}\"")
     return True

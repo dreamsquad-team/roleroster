@@ -77,7 +77,7 @@ class PlatformTest(unittest.TestCase):
             self.assertEqual(granted_install.method(), "binary")
 
     def test_an_unsupported_system_has_no_automatic_install(self):
-        with self.machine("Windows", "AMD64"), mock.patch.object(granted_install.sys, "platform", "win32"):
+        with self.machine("FreeBSD", "amd64"), mock.patch.object(granted_install.sys, "platform", "freebsd14"):
             self.assertEqual(granted_install.method(), "")
             self.assertIn(granted_install.DOCS_URL, granted_install.manual_hint())
 
@@ -85,7 +85,8 @@ class PlatformTest(unittest.TestCase):
         for (system, arch), digest in granted_install.SHA256.items():
             self.assertRegex(digest, r"^[0-9a-f]{64}$")
             with self.machine(system.title(), arch):
-                self.assertEqual(granted_install.tarball_name(), f"granted_{granted_install.VERSION}_{system}_{arch}.tar.gz")
+                extension = "zip" if system == "windows" else "tar.gz"
+                self.assertEqual(granted_install.archive_name(), f"granted_{granted_install.VERSION}_{system}_{arch}.{extension}")
 
 
 class InstallBinaryTest(unittest.TestCase):

@@ -49,6 +49,8 @@ class ShellTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        if sys.platform == "win32":
+            raise unittest.SkipTest("no Windows o shell e o PowerShell (test_powershell.py)")
         if not shutil.which(cls.SHELL_NAME):
             raise unittest.SkipTest(f"{cls.SHELL_NAME} nao instalado")
 

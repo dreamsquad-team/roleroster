@@ -107,6 +107,8 @@ class InstallChecksTest(DoctorTestCase):
         with mock.patch.object(doctor.sys, "platform", "linux"):
             self.assertIn("apt", doctor.install_hint("fzf"))
         with mock.patch.object(doctor.sys, "platform", "win32"):
+            self.assertIn("winget", doctor.install_hint("fzf"))
+        with mock.patch.object(doctor.sys, "platform", "freebsd14"):
             self.assertIn("documentação", doctor.install_hint("fzf"))
 
     def test_the_version_is_read_from_the_granted_output(self):

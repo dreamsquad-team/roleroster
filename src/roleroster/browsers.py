@@ -1,6 +1,6 @@
 """Navegadores do console e do login SSO, e o modo "visitante" do console.
 
-Navegadores aceitos por enquanto: Chrome, Brave, Firefox, Edge e Chromium.
+Navegadores aceitos: Chrome, Brave, Firefox, Edge e Chromium (macOS, Linux e Windows).
 
 Como cada conta abre no console (ROLEROSTER_CONSOLE_MODE):
 
@@ -62,6 +62,14 @@ MAC_EXECUTABLES = {
     "edge": "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "chromium": "Chromium.app/Contents/MacOS/Chromium",
 }
+WINDOWS_EXECUTABLES = {  # relativo a ProgramFiles, ProgramFiles(x86) ou LOCALAPPDATA (a barra normal vale no Windows)
+    "chrome": "Google/Chrome/Application/chrome.exe",
+    "brave": "BraveSoftware/Brave-Browser/Application/brave.exe",
+    "firefox": "Mozilla Firefox/firefox.exe",
+    "edge": "Microsoft/Edge/Application/msedge.exe",
+    "chromium": "Chromium/Application/chrome.exe",
+}
+WINDOWS_ROOTS = ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
 LINUX_COMMANDS = {
     "chrome": ("google-chrome", "google-chrome-stable"),
     "brave": ("brave-browser", "brave"),
@@ -84,7 +92,13 @@ def find(key):
             found = shutil.which(command)
             if found:
                 return found
-    return None  # Windows: ainda nao suportado
+    if sys.platform == "win32":
+        for variable in WINDOWS_ROOTS:
+            root = os.environ.get(variable)
+            candidate = Path(root) / WINDOWS_EXECUTABLES[key] if root else None
+            if candidate and candidate.is_file():
+                return str(candidate)
+    return None
 
 
 def installed():
@@ -117,6 +131,13 @@ def guest_dir(base=None, now=None):
         except FileExistsError:
             continue
     raise OSError("não consegui criar o diretório da janela")
+
+
+def detached():
+    """Argumentos do Popen para a janela viver sozinha, sem depender do terminal que a abriu."""
+    if sys.platform == "win32":  # start_new_session e so do POSIX; 0x8 = DETACHED_PROCESS, 0x200 = CREATE_NEW_PROCESS_GROUP
+        return {"creationflags": 0x00000008 | 0x00000200}
+    return {"start_new_session": True}
 
 
 def launch_command(browser_path, data_dir, url):
@@ -162,7 +183,7 @@ def guest_instances(base=None):
     base = base or paths.home() / "browser"
     marker = f"--user-data-dir={base}/{GUEST_PREFIX}"
     try:
-        done = subprocess.run(["ps", "-axo", "pid=,args="], capture_output=True, text=True, timeout=10, check=False)
+        done = subprocess.run(["ps", "-axo", "pid=,args="], **paths.CAPTURE_TEXT, timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if done.returncode:
@@ -183,7 +204,7 @@ def window_owners():
         return None
     try:
         done = subprocess.run(["osascript", "-l", "JavaScript", "-e", LIST_WINDOWS],
-                              capture_output=True, text=True, timeout=15, check=False)
+                              **paths.CAPTURE_TEXT, timeout=15, check=False)
         data = json.loads(done.stdout) if done.returncode == 0 else {}
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -234,7 +255,7 @@ def open_guest(url, browser_path, base=None):
     data_dir = guest_dir(base)
     subprocess.Popen(
         launch_command(browser_path, data_dir, url),
-        start_new_session=True,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        **detached(),
     )
     return data_dir
