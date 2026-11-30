@@ -159,9 +159,10 @@ def read_rc(path, shell="zsh"):
         return path.read_text(encoding="utf-8")
     data = path.read_bytes()
     try:
-        return data.decode("utf-8-sig")
+        text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace")
+        text = data.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n")  # o Python volta a gravar \n como \r\n no Windows: sem isto cada init somaria um \r
 
 
 def write_text(path, text, encoding="utf-8"):
