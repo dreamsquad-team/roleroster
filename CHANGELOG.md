@@ -4,6 +4,7 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-11-30
 ### Adicionado
 - Suporte ao Windows, no PowerShell: o Windows PowerShell 5.1 e o PowerShell 7. O `role init` grava o bloco no perfil `CurrentUserAllHosts` de cada edição instalada, com a função `role` (`sso`, `console`, `assume`) e a renovação automática no prompt, num `roleroster.ps1` que faz o mesmo que o `roleroster.sh`. Também baixa o Granted 0.40.0 para o Windows (zip, x86_64 e arm64, com o SHA-256 fixado) em `%LOCALAPPDATA%\roleroster\bin`, sem administrador, oferece a AWS CLI pelo `winget` e, com a sua confirmação, libera os scripts locais (`RemoteSigned`, só para o seu usuário) quando a política do PowerShell é `Restricted`.
 - Os navegadores são achados no Windows (Chrome, Brave, Edge, Chromium e Firefox) e o modo Visitante abre a janela sem depender do terminal.
