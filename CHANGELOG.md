@@ -5,6 +5,7 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 ## [Não lançado]
 
 ## [1.1.0] - 2026-11-30
+
 ### Adicionado
 - O preset pode vir de um arquivo dentro de um repositório git: `role init --preset git@github.com:empresa/presets.git#empresa.toml` (também `ssh://` e `https://...git`, com `@ref` opcional para branch ou tag). O roleroster chama o `git` da máquina (`clone --depth 1`, só `https` e `ssh`), então valem as credenciais que o git do usuário já tem, sem `gh` e sem token. O clone temporário é apagado depois da leitura.
 - `role preset --update` (`-u`): o roleroster lembra a origem do preset (`preset.source`, ao lado do `preset.toml`), busca de novo, mostra as linhas que mudaram e pede confirmação. Se nada mudou, não pergunta. Presets instalados por versões anteriores não têm origem guardada, então a primeira vez pede `role preset <origem>`.
