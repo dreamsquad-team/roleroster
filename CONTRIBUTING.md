@@ -8,7 +8,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest
 ```
 
-Requer Python 3.11 ou superior, e zsh, bash e fish instalados para os testes de shell (eles pulam o que não existir). O fish mínimo é o 3.2.
+Requer Python 3.11 ou superior, e zsh, bash e fish instalados para os testes de shell (eles pulam o que não existir). O fish mínimo é o 3.2. Os testes do PowerShell (`tests/test_powershell.py`) usam o `pwsh` (e, no Windows, também o `powershell` 5.1) e pulam se não houver nenhum. No Windows os testes de zsh, bash e fish pulam, e valem os do PowerShell: use `py -m venv .venv`, `.venv\Scripts\pip install -e .[dev]` e `.venv\Scripts\python -m pytest`.
 
 ## Regras que os testes protegem
 
@@ -16,11 +16,13 @@ Requer Python 3.11 ou superior, e zsh, bash e fish instalados para os testes de 
 - **Nenhum dado de empresa no pacote.** O teste `NoCompanyDataInThePackageTest` falha se um nome de empresa, URL ou ID entrar em `src/`. Valores de uma empresa vão em um preset, fora deste repositório.
 - **Um script de shell para zsh e bash** (`src/roleroster/shell/roleroster.sh`, bash 3.2+) e outro para o fish (`roleroster.fish`). No primeiro, use só o que os dois shells entendem; o que é específico fica nos blocos por shell. Uma mudança de comportamento vale para os dois arquivos, e as mesmas classes de teste em `tests/test_shell.py` rodam em zsh, bash e fish.
 - **Pegadinha do fish:** `set` e `set -e` não zeram o `$status`. Uma função que termina neles devolve o erro de um comando anterior, então termine com `return 0` quando o status importar.
+- **Um script para o PowerShell** (`src/roleroster/shell/roleroster.ps1`), que serve ao Windows PowerShell 5.1 e ao PowerShell 7: sem `??`, ternário nem `&&`. Tudo é global (`function global:`, `$global:`), porque o `role init` o recarrega de dentro da função `role`. Quem chama o `roleroster` ou o `assume` devolve o resultado numa variável global, nunca com `return`: o que um programa imprime entra no retorno da função. O arquivo do repositório não tem BOM; o `role init` grava a cópia com BOM, que o 5.1 exige para ler acentos. A mesma mudança de comportamento vale para os três scripts, e `tests/test_powershell.py` espelha os testes do `test_shell.py`.
+- **Windows:** leia e grave texto sempre com `encoding="utf-8"` (o padrão do Python no Windows é a página de código local) e use `paths.CAPTURE_TEXT` no `subprocess.run`. Nos testes, `tests/support.py` traz `POSIX_ONLY` (para o que assume zsh, `chmod` ou caminhos com `/`) e `assert_mode` (que só confere permissão onde ela existe).
 - **Mensagens:** português, sem travessão, com `✔` (feito), `!` (aviso), `✖` (erro) e `›` (informação).
 
 ## Subir a versão do Granted
 
-O roleroster instala o Granted 0.40.0 com o SHA-256 fixado em `src/roleroster/granted_install.py`. Para testar outra versão, atualize `VERSION` e os 4 valores de `SHA256` com os hashes do `checksums.txt` da release (`granted_<versão>_<sistema>_<arquitetura>.tar.gz`), rode os testes e confirme o download real num contêiner Linux. O `role doctor` compara a versão instalada com essa constante.
+O roleroster instala o Granted 0.40.0 com o SHA-256 fixado em `src/roleroster/granted_install.py`. Para testar outra versão, atualize `VERSION` e os 6 valores de `SHA256` com os hashes do `checksums.txt` da release (`granted_<versão>_<sistema>_<arquitetura>.tar.gz`), rode os testes e confirme o download real num contêiner Linux. O Windows tem 2 hashes a mais (`granted_<versão>_windows_x86_64.zip` e `..._arm64.zip`), conferidos pelo job `windows-integracao` do CI, que instala o Granted de verdade. O `role doctor` compara a versão instalada com essa constante.
 
 ## Subir a versão da AWS CLI
 
