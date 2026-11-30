@@ -24,7 +24,9 @@ $env:AWS_SHARED_CREDENTIALS_FILE = (Join-Path $dir 'credentials')
 
 "--- saida crua do assumego (campos 0 a 12; as credenciais sao de mentira)"
 $env:SHELL = 'ps'
+$ErrorActionPreference = 'Continue'  # o Windows PowerShell 5.1 trata o stderr redirecionado de um programa nativo como erro
 $raw = & assumego.exe ci-fake 2>$null
+$ErrorActionPreference = 'Stop'
 $fields = @("$raw" -split '\s+')
 for ($i = 0; $i -lt $fields.Count; $i++) { "  $i = $($fields[$i])" }
 
