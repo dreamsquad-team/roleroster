@@ -1,7 +1,8 @@
 """Preset: os valores de uma empresa, para o roleroster nao perguntar o que ela ja sabe.
 
-Um arquivo TOML que a empresa distribui (um caminho ou uma URL https). `role preset <origem>` ou
-`role init --preset <origem>` copia para a pasta do roleroster. Nada aqui e segredo: so URLs, nomes
+Um arquivo TOML que a empresa distribui (um caminho, uma URL https ou um arquivo de um repositorio git).
+`role preset <origem>` ou `role init --preset <origem>` copia para a pasta do roleroster e lembra a origem,
+para `role preset --update` buscar de novo. Nada aqui e segredo: so URLs, nomes
 e as convencoes das paginas do Confluence.
 
     name = "Acme"
@@ -29,11 +30,14 @@ e as convencoes das paginas do Confluence.
     inactive_prefix = "Inativ"       # paginas e pastas com este inicio de titulo ficam de fora
 
 Todas as chaves sao opcionais. Os perfis de `[[aws.profiles]]` ficam num bloco proprio do config da AWS
-que o sync reescreve a cada uso a partir da copia instalada: quem ja instalou o preset roda `role preset` de
-novo para receber uma mudanca. Um perfil escrito a mao com o mesmo nome vence.
+que o sync reescreve a cada uso a partir da copia instalada: quem ja instalou o preset roda `role preset --update`
+para receber uma mudanca. Um perfil escrito a mao com o mesmo nome vence.
 """
+import difflib
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import tomllib
 import urllib.error
@@ -44,6 +48,8 @@ from . import paths
 
 MAX_BYTES = 64 * 1024
 FETCH_TIMEOUT = 10
+GIT_TIMEOUT = 60
+GIT_PROTOCOLS = "https:ssh"  # nada de file, git:// nem ext:: (o ext executa comandos)
 
 # secao -> chave do arquivo -> chave canonica usada por settings.py
 SCHEMA = {
@@ -70,6 +76,10 @@ class PresetError(Exception):
 
 def installed_path():
     return paths.home() / "preset.toml"
+
+
+def source_path():
+    return paths.home() / "preset.source"
 
 
 def parse(text):
@@ -150,16 +160,70 @@ def validate(values):
         raise PresetError("root_id precisa ser numérico")
 
 
+def is_git_source(source):
+    """`repo.git#arquivo`, `git@host:org/repo.git#arquivo` ou `ssh://...`: um arquivo dentro de um repositorio git."""
+    repo = source.partition("#")[0]
+    return repo.startswith(("git@", "ssh://")) or repo.endswith(".git")
+
+
+def split_git_source(source):
+    """`repo#arquivo[@ref]` -> (repo, arquivo, ref). Recusa o que o git leria como opcao ou sairia do repositorio."""
+    repo, _, spec = source.partition("#")
+    name, _, ref = spec.partition("@")
+    if not name:
+        raise PresetError("informe o arquivo depois do #, por exemplo git@github.com:empresa/presets.git#empresa.toml")
+    if repo.startswith("-") or ref.startswith("-") or name.startswith(("-", "/")) or ".." in Path(name).parts or "::" in repo:
+        raise PresetError("origem git inválida")
+    return repo, name, ref
+
+
+def _git_error(result, fallback):
+    """As duas primeiras linhas do erro do git ("ERROR: Repository not found." e "fatal: ...")."""
+    lines = [line.strip() for line in result.stderr.decode("utf-8", "replace").splitlines() if line.strip()]
+    return " ".join(lines[:2])[:240].rstrip(".") if lines else fallback
+
+
+def read_git(source):
+    """Le o arquivo de um repositorio com o git da pessoa: as credenciais dela (SSH, keychain) valem, o roleroster nao as toca."""
+    git = shutil.which("git")
+    if not git:
+        raise PresetError("o git não está instalado")
+    repo, name, ref = split_git_source(source)
+    env = {**os.environ, "GIT_ALLOW_PROTOCOL": GIT_PROTOCOLS}
+    branch = ["--branch", ref] if ref else []
+    with tempfile.TemporaryDirectory(prefix="roleroster-preset-") as tmp:
+        clone = str(Path(tmp) / "repo")
+        try:
+            result = subprocess.run(
+                [git, "clone", "--quiet", "--depth", "1", "--no-checkout", *branch, "--", repo, clone],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=GIT_TIMEOUT, check=False)
+            if result.returncode:
+                raise PresetError(
+                    f"o git não conseguiu clonar o repositório: {_git_error(result, 'sem detalhes')}. "
+                    "Confira com `git ls-remote <repositório>`. Se a sua chave SSH muda por pasta (includeIf gitdir), "
+                    "o clone temporário não cai nela: use GIT_SSH_COMMAND ou um alias de host no ~/.ssh/config.")
+            result = subprocess.run(
+                [git, "-C", clone, "cat-file", "blob", f"HEAD:{name}"],
+                env=env, capture_output=True, timeout=GIT_TIMEOUT, check=False)
+        except (subprocess.TimeoutExpired, OSError) as error:
+            raise PresetError(f"o git não respondeu: {error}") from error
+    if result.returncode:
+        raise PresetError(f"arquivo não encontrado no repositório: {name}")
+    return result.stdout[: MAX_BYTES + 1]
+
+
 def read_source(source):
-    """Le o texto de um caminho ou de uma URL https (no maximo 64 KB)."""
-    if source.startswith("https://"):
+    """Le o texto de um caminho, de uma URL https ou de um arquivo de repositorio git (no maximo 64 KB)."""
+    if is_git_source(source):
+        data = read_git(source)
+    elif source.startswith("https://"):
         try:
             with urllib.request.urlopen(source, timeout=FETCH_TIMEOUT) as response:
                 data = response.read(MAX_BYTES + 1)
         except (urllib.error.URLError, OSError) as error:
             raise PresetError(f"não consegui baixar o preset: {error}") from error
     elif source.startswith(("http://", "ftp://", "file://")):
-        raise PresetError("use um caminho local ou uma URL https")
+        raise PresetError("use um caminho local, uma URL https ou um repositório git")
     else:
         path = Path(source).expanduser()
         if not path.is_file():
@@ -185,8 +249,27 @@ def describe(preset):
 
 
 def install(source):
-    """Valida e copia o preset para a pasta do roleroster. Devolve o preset lido."""
-    return install_text(read_source(source))
+    """Valida e copia o preset para a pasta do roleroster e lembra a origem. Devolve o preset lido."""
+    preset = install_text(read_source(source))
+    remember_source(source)
+    return preset
+
+
+def remember_source(source):
+    """Guarda de onde veio o preset (caminho absoluto, URL ou repo#arquivo), para o --update."""
+    if not (is_git_source(source) or source.startswith("https://")):
+        source = str(Path(source).expanduser().resolve())
+    target = source_path()
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target.write_text(source + "\n", encoding="utf-8")
+
+
+def installed_source():
+    """A origem do preset instalado, ou None se nao se sabe (instalado por versao antiga)."""
+    try:
+        return source_path().read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
 
 
 def install_text(text):
@@ -204,6 +287,7 @@ def install_text(text):
 def remove():
     existed = installed_path().exists()
     installed_path().unlink(missing_ok=True)
+    source_path().unlink(missing_ok=True)
     return existed
 
 
@@ -229,22 +313,48 @@ def load_installed_profiles():
         return []
 
 
-def install_with_confirmation(console, source, assume_yes=False):
+def installed_text():
+    try:
+        return installed_path().read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def show_changes(console, old, new, limit=40):
+    """Mostra as linhas que mudaram entre o preset instalado e o novo (o que entra e o que sai)."""
+    lines = [line for line in difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=0)
+             if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+    console.note("O que mudou:")
+    for line in lines[:limit]:
+        console.note(line)
+    if len(lines) > limit:
+        console.note(f"... e mais {len(lines) - limit} linhas")
+
+
+def install_with_confirmation(console, source, assume_yes=False, update=False):
     """Mostra o que o preset define, pede confirmacao e instala. Devolve True se instalou.
 
     O preset aponta o portal de login: ver o que ele define antes de aceitar protege de um preset
-    desconhecido. Sem terminal, so instala com assume_yes.
+    desconhecido. Sem terminal, so instala com assume_yes. Com `update`, busca de novo da mesma origem
+    e mostra o que mudou em relacao ao instalado; se nada mudou, nao pergunta nada.
     """
     text = read_source(source)
+    previous = installed_text() if update else None
+    if previous == text:
+        console.ok("O preset já está atualizado")
+        return True
     parsed = parse(text)
     console.summary(f"Preset {parsed['name']}" if parsed["name"] else "Preset", describe(parsed))
     if parsed["ignored"]:
         console.note(f"Ignorado (esta versão não conhece): {', '.join(parsed['ignored'])}")
+    if previous is not None:
+        show_changes(console, previous, text)
     if not assume_yes:
         if not console.interactive():
             raise PresetError("sem terminal para confirmar; use --yes")
-        if not console.confirm("Instalar este preset?"):
+        if not console.confirm("Atualizar o preset?" if update else "Instalar este preset?"):
             return False
     install_text(text)
-    console.ok("Preset instalado" + (f": {parsed['name']}" if parsed["name"] else ""))
+    remember_source(source)
+    console.ok(("Preset atualizado" if update else "Preset instalado") + (f": {parsed['name']}" if parsed["name"] else ""))
     return True

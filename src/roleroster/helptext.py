@@ -37,7 +37,7 @@ SECTIONS = (
         ("status", "até quando a credencial vale e se renova sozinha"),
         ("browser", "navegador do console e do login SSO, e como as contas abrem"),
         ("notices [on|off]", "liga ou desliga o aviso de renovação automática"),
-        ("preset [origem]", "mostra ou instala o preset da empresa (-r remove)"),
+        ("preset [origem]", "mostra ou instala o preset da empresa (-u atualiza, -r remove)"),
         ("token", "troca o token do Confluence"),
         ("doctor [-f] [-o]", "confere a instalação e a configuração (-f conserta, -o testa o token)"),
         ("init", "liga o roleroster no seu shell (role init -h)"),

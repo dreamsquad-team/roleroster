@@ -1,5 +1,5 @@
 # Exemplo de preset do roleroster. Todas as chaves sao opcionais.
-# Instalar:  role preset examples/preset.example.toml   (ou: role init --preset <caminho ou URL https>)
+# Instalar:  role preset examples/preset.example.toml   (ou: role init --preset <caminho, URL https ou repo.git#arquivo>)
 name = "Acme"
 
 [aws]
@@ -14,7 +14,7 @@ extra_role = "AdministratorAccess"   # sugerido para perfis SSO extras (role set
 
 # Perfis SSO diretos que todo mundo da empresa recebe (opcional, quantos quiser).
 # Ficam num bloco proprio do config, que o sync reescreve a cada uso a partir da copia instalada do preset.
-# Para receber uma mudanca, quem ja o instalou roda `role preset <arquivo>` de novo.
+# Para receber uma mudanca, quem ja o instalou roda `role preset --update`.
 # Um perfil escrito a mao com o mesmo nome vence.
 [[aws.profiles]]
 name = "ACME---Sandbox"
