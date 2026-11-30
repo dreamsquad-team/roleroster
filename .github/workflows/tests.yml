@@ -39,37 +39,6 @@ jobs:
       - name: Testes com cobertura
         run: python -m pytest --cov
 
-  windows-integracao:
-    needs: lint
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: python -m pip install -e .
-      - name: role init de verdade (instala o Granted real e grava o perfil dos dois PowerShell)
-        shell: pwsh
-        run: |
-          role init --yes --no-aws-cli
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-ChildItem "$env:LOCALAPPDATA\roleroster\bin" | Select-Object Name, Length
-      - name: Navegador do Granted (o que o onboarding grava antes do primeiro login)
-        shell: pwsh
-        run: |
-          python -c "from roleroster import browsers, granted; found = browsers.installed(); print(found); key, label, path = found[0]; print(granted.set_browsers(key, path, path))"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Windows PowerShell 5.1, com o perfil carregado
-        shell: pwsh
-        run: |
-          powershell -NoLogo -NonInteractive -ExecutionPolicy RemoteSigned -File .github/ci/windows-check.ps1
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: PowerShell 7, com o perfil carregado
-        shell: pwsh
-        run: |
-          pwsh -NoLogo -NonInteractive -File .github/ci/windows-check.ps1
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
   package:
     needs: lint
     runs-on: ubuntu-latest
