@@ -1,6 +1,6 @@
 """Navegadores do console e do login SSO, e o modo "visitante" do console.
 
-Navegadores aceitos por enquanto: Chrome, Brave, Firefox e Edge.
+Navegadores aceitos por enquanto: Chrome, Brave, Firefox, Edge e Chromium.
 
 Como cada conta abre no console (ROLEROSTER_CONSOLE_MODE):
 
@@ -8,7 +8,7 @@ Como cada conta abre no console (ROLEROSTER_CONSOLE_MODE):
   account  um perfil por conta, o padrao do Granted (cria um perfil novo para cada conta)
   guest    uma janela isolada a cada abertura, num diretorio de dados descartavel:
            nada entra no seletor de perfis e varias contas ficam abertas ao mesmo tempo,
-           porque cada janela tem os proprios cookies (so Chrome, Brave e Edge)
+           porque cada janela tem os proprios cookies (so Chrome, Brave, Edge e Chromium)
 
 Firefox nao usa nenhum desses: o Granted abre cada conta num container (extensao Granted).
 """
@@ -26,9 +26,10 @@ BROWSERS = (
     ("brave", "Brave"),
     ("firefox", "Firefox"),
     ("edge", "Microsoft Edge"),
+    ("chromium", "Chromium"),
 )
 LABELS = dict(BROWSERS)
-CHROMIUM_FAMILY = ("chrome", "brave", "edge")
+CHROMIUM_FAMILY = ("chrome", "brave", "edge", "chromium")
 FIREFOX_ADDON_URL = "https://addons.mozilla.org/en-GB/firefox/addon/granted"
 
 MODES = (
@@ -45,12 +46,14 @@ MAC_EXECUTABLES = {
     "brave": "Brave Browser.app/Contents/MacOS/Brave Browser",
     "firefox": "Firefox.app/Contents/MacOS/firefox",
     "edge": "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "chromium": "Chromium.app/Contents/MacOS/Chromium",
 }
 LINUX_COMMANDS = {
     "chrome": ("google-chrome", "google-chrome-stable"),
     "brave": ("brave-browser", "brave"),
     "firefox": ("firefox",),
     "edge": ("microsoft-edge", "microsoft-edge-stable"),
+    "chromium": ("chromium", "chromium-browser"),
 }
 
 
@@ -129,7 +132,7 @@ def cleanup_old(base=None, max_age=GUEST_MAX_AGE, now=None):
 
 
 def open_guest(url, browser_path, base=None):
-    """Abre `url` numa janela visitante. So Chromium (Chrome, Brave, Edge)."""
+    """Abre `url` numa janela visitante. So os baseados em Chromium (Chrome, Brave, Edge e Chromium)."""
     if not url.startswith("https://"):
         raise ValueError("a URL do console precisa começar com https://")
     cleanup_old(base)
