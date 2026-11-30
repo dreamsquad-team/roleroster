@@ -13,7 +13,8 @@ base_role = "AssumeRole"             # permission set do perfil base
 extra_role = "AdministratorAccess"   # sugerido para perfis SSO extras (role setup --advanced)
 
 # Perfis SSO diretos que todo mundo da empresa recebe (opcional, quantos quiser).
-# Ficam num bloco proprio do config e o sync os reescreve: mudar o preset muda os perfis de quem o instalou.
+# Ficam num bloco proprio do config, que o sync reescreve a cada uso a partir da copia instalada do preset.
+# Para receber uma mudanca, quem ja o instalou roda `role preset <arquivo>` de novo.
 # Um perfil escrito a mao com o mesmo nome vence.
 [[aws.profiles]]
 name = "ACME---Sandbox"
