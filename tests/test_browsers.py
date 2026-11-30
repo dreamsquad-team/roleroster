@@ -1,3 +1,4 @@
+import json
 import os
 import stat
 import tempfile
@@ -102,7 +103,8 @@ class GuestTest(unittest.TestCase):
         self.assertEqual(browsers.cleanup_old(self.base), 0)
 
     def test_open_guest_launches_detached_and_returns_the_directory(self):
-        with mock.patch.object(browsers.subprocess, "Popen") as popen, mock.patch.object(browsers.sys, "platform", "linux"):
+        with mock.patch.object(browsers.subprocess, "Popen") as popen, mock.patch.object(browsers.sys, "platform", "linux"), \
+                mock.patch.object(browsers, "reap_idle_guests"):
             data_dir = browsers.open_guest("https://console.aws.amazon.com/x", "/usr/bin/chrome", self.base)
         command = popen.call_args.args[0]
         self.assertIn(f"--user-data-dir={data_dir}", command)
@@ -119,9 +121,160 @@ class GuestTest(unittest.TestCase):
         old.mkdir(parents=True)
         long_ago = time.time() - browsers.GUEST_MAX_AGE - 100
         os.utime(old, (long_ago, long_ago))
-        with mock.patch.object(browsers.subprocess, "Popen"):
+        with mock.patch.object(browsers.subprocess, "Popen"), mock.patch.object(browsers, "reap_idle_guests"), \
+                mock.patch.object(browsers, "guest_instances", return_value={}):
             browsers.open_guest("https://x", "/usr/bin/chrome", self.base)
         self.assertFalse(old.exists())
+
+
+class ReapTest(unittest.TestCase):
+    """Fechar a ultima janela do Chrome no macOS nao o encerra: o roleroster encerra so as instancias dele, sem janela."""
+
+    NOW = 2_000_000
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name) / "browser"
+        self.base.mkdir()
+        self.mac = mock.patch.object(browsers.sys, "platform", "darwin")
+        self.mac.start()
+        self.addCleanup(self.mac.stop)
+
+    def folder(self, age=3600):
+        folder = self.base / f"visitante-{self.NOW - age}-9-0"
+        folder.mkdir()
+        return folder
+
+    def ps(self, *lines):
+        return mock.Mock(stdout="\n".join(lines) + "\n", returncode=0)
+
+    def main(self, pid, folder, extra=""):
+        app = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        return f"{pid} {app} --user-data-dir={folder} --no-first-run{extra}"
+
+    def reap(self, ps_lines, owners, killed=None):
+        """Roda reap_idle_guests com `ps` e a lista de janelas simulados. `killed` recebe os PIDs encerrados."""
+        killed = killed if killed is not None else []
+        windows = mock.Mock(stdout=json.dumps({"total": 30, "owners": owners}), returncode=0)
+
+        def run(command, **kwargs):
+            return self.ps(*ps_lines) if command[0] == "ps" else windows
+
+        with mock.patch.object(browsers.subprocess, "run", side_effect=run), \
+                mock.patch.object(browsers.os, "kill", side_effect=lambda pid, sig: killed.append((pid, sig))):
+            return browsers.reap_idle_guests(self.base, now=self.NOW), killed
+
+    def test_only_the_main_process_of_each_roleroster_guest_is_listed(self):
+        folder = self.folder()
+        other = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        lines = [self.main(10, folder), self.main(11, folder, " --type=renderer"), f"12 {other}",
+                 f"13 {other} --user-data-dir=/Users/x/outra-pasta/visitante-1-1-0"]
+        with mock.patch.object(browsers.subprocess, "run", return_value=self.ps(*lines)):
+            self.assertEqual(browsers.guest_instances(self.base), {10: folder})
+
+    def test_an_instance_without_a_window_is_asked_to_quit_without_waiting_for_it(self):
+        folder = self.folder()
+        count, killed = self.reap([self.main(10, folder)], owners=[999])
+        self.assertEqual((count, killed), (1, [(10, browsers.signal.SIGTERM)]))
+        self.assertTrue(folder.exists())  # a pasta sai na proxima limpeza, quando nenhum processo a usar
+
+    def test_an_instance_with_a_window_is_left_alone(self):
+        folder = self.folder()
+        count, killed = self.reap([self.main(10, folder)], owners=[10, 999])
+        self.assertEqual((count, killed), (0, []))
+        self.assertTrue(folder.exists())
+
+    def test_an_instance_that_just_opened_is_left_alone(self):
+        folder = self.folder(age=5)
+        count, killed = self.reap([self.main(10, folder)], owners=[])
+        self.assertEqual((count, killed), (0, []))
+
+    def test_the_users_own_browser_is_never_touched_even_without_a_window(self):
+        other = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        count, killed = self.reap([f"25690 {other}"], owners=[])
+        self.assertEqual((count, killed), (0, []))
+
+    def test_each_instance_is_judged_on_its_own(self):
+        a, b = self.folder(3600), self.folder(7200)
+        count, killed = self.reap([self.main(10, a), self.main(20, b)], owners=[20])
+        self.assertEqual([pid for pid, _ in killed], [10])
+        self.assertTrue(b.exists())
+
+    def reap_with_windows_answer(self, answer):
+        """reap_idle_guests com um guest sem janela conhecida e `answer` como saida do osascript. Devolve os PIDs encerrados."""
+        self.calls = getattr(self, "calls", 0) + 1
+        ps = self.ps(self.main(10, self.folder(age=3600 + self.calls)))
+        with mock.patch.object(browsers.subprocess, "run", side_effect=lambda c, **k: ps if c[0] == "ps" else answer), \
+                mock.patch.object(browsers.os, "kill") as kill:
+            browsers.reap_idle_guests(self.base, now=self.NOW)
+        return [call.args[0] for call in kill.call_args_list]
+
+    def test_when_it_cannot_tell_about_windows_nothing_is_closed(self):
+        answers = (
+            mock.Mock(stdout="", returncode=0),                                          # saida vazia
+            mock.Mock(stdout="nao e json", returncode=0),                                # resposta ilegivel
+            mock.Mock(stdout=json.dumps({"total": 0, "owners": []}), returncode=0),     # sem servidor de janelas
+            mock.Mock(stdout="", returncode=1),                                          # osascript falhou
+        )
+        for answer in answers:
+            self.assertEqual(self.reap_with_windows_answer(answer), [], answer.stdout)
+
+    def test_outside_macos_nothing_is_closed_because_the_browser_quits_with_its_last_window(self):
+        folder = self.folder()
+        with mock.patch.object(browsers.sys, "platform", "linux"), \
+                mock.patch.object(browsers.subprocess, "run", return_value=self.ps(self.main(10, folder))), \
+                mock.patch.object(browsers.os, "kill") as kill:
+            self.assertEqual(browsers.reap_idle_guests(self.base, now=self.NOW), 0)
+        kill.assert_not_called()
+
+    def test_without_guest_instances_it_does_not_even_list_the_windows(self):
+        with mock.patch.object(browsers.subprocess, "run", return_value=self.ps()) as run:
+            self.assertEqual(browsers.reap_idle_guests(self.base, now=self.NOW), 0)
+        self.assertEqual([call.args[0][0] for call in run.call_args_list], ["ps"])
+
+    def age(self, folder, seconds):
+        stamp = time.time() - seconds
+        os.utime(folder, (stamp, stamp))
+
+    def test_cleanup_keeps_the_folder_of_a_window_that_is_still_open_however_old(self):
+        folder = self.folder()
+        self.age(folder, browsers.GUEST_MAX_AGE + 100)
+        with mock.patch.object(browsers.subprocess, "run", return_value=self.ps(self.main(10, folder))):
+            self.assertEqual(browsers.cleanup_old(self.base), 0)
+        self.assertTrue(folder.exists())
+
+    def test_cleanup_removes_a_folder_no_process_uses_after_five_minutes(self):
+        gone, recent = self.folder(3600), self.folder(7200)
+        self.age(gone, browsers.IDLE_DIR_AGE + 60)
+        self.age(recent, browsers.IDLE_DIR_AGE - 60)
+        with mock.patch.object(browsers.subprocess, "run", return_value=self.ps()):
+            self.assertEqual(browsers.cleanup_old(self.base), 1)
+        self.assertEqual((gone.exists(), recent.exists()), (False, True))
+
+    def test_when_processes_cannot_be_listed_cleanup_only_removes_what_is_two_days_old(self):
+        stale, old_but_maybe_open = self.folder(3600), self.folder(7200)
+        self.age(stale, browsers.GUEST_MAX_AGE + 100)
+        self.age(old_but_maybe_open, browsers.IDLE_DIR_AGE + 3600)
+        with mock.patch.object(browsers.subprocess, "run", return_value=mock.Mock(stdout="", returncode=1)):
+            self.assertIsNone(browsers.guest_instances(self.base))
+            self.assertEqual(browsers.cleanup_old(self.base), 1)
+        self.assertEqual((stale.exists(), old_but_maybe_open.exists()), (False, True))
+
+    def test_when_processes_cannot_be_listed_nothing_is_closed(self):
+        self.folder()
+        with mock.patch.object(browsers.subprocess, "run", side_effect=OSError("sem ps")), \
+                mock.patch.object(browsers.os, "kill") as kill:
+            self.assertEqual(browsers.reap_idle_guests(self.base, now=self.NOW), 0)
+        kill.assert_not_called()
+
+    def test_open_guest_closes_idle_instances_before_opening_a_new_one(self):
+        order = []
+        with mock.patch.object(browsers, "reap_idle_guests", side_effect=lambda base: order.append("reap")), \
+                mock.patch.object(browsers, "cleanup_old", side_effect=lambda base: order.append("cleanup")), \
+                mock.patch.object(browsers.subprocess, "Popen", side_effect=lambda *a, **k: order.append("open")):
+            browsers.open_guest("https://x", "/usr/bin/chrome", self.base)
+        self.assertEqual(order, ["reap", "cleanup", "open"])
 
 
 class ModesTest(unittest.TestCase):

@@ -4,6 +4,10 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+### Corrigido
+- O modo Visitante deixava um Chrome invisível vivo a cada `role console` no macOS: fechar a última janela não encerra o programa, e a instância ficava no mesmo ícone do Dock e com o mesmo ID do seu Chrome. Antes de abrir uma janela nova, o roleroster agora encerra (SIGTERM) as instâncias visitantes dele que ficaram sem janela. Só mexe em processo cujo comando leva a pasta `~/.config/roleroster/browser/visitante-*`, nunca no seu navegador, e não encerra nada se não conseguir listar as janelas ou os processos, se a instância tem menos de 60 s ou se ainda há uma janela de verdade. Fora do macOS o navegador já sai junto com a última janela, e nada é encerrado.
+- A pasta de dados de uma janela visitante só é apagada quando nenhum processo a usa. Uma pasta abandonada sai depois de 5 minutos parada, não mais depois de 2 dias, e uma janela ainda aberta nunca perde a pasta.
+
 ## [1.1.0] - 2026-11-30
 
 ### Adicionado
