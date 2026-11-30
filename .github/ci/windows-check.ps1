@@ -35,8 +35,18 @@ role assume ci-fake
 if ($LASTEXITCODE -ne 0) { throw "role assume saiu com $LASTEXITCODE" }
 # Com ExportCredsToAWS o Granted grava as chaves no arquivo de credenciais (perfil -exported) em vez de so exporta-las
 if ($env:AWS_PROFILE -notin 'ci-fake', 'ci-fake-exported') { throw "AWS_PROFILE inesperado: '$env:AWS_PROFILE'" }
-if (-not $env:AWS_CREDENTIAL_EXPIRATION) { throw 'o assume nao informou quando a credencial vence (AWS_CREDENTIAL_EXPIRATION)' }
-"AWS_PROFILE=$env:AWS_PROFILE vence em $env:AWS_CREDENTIAL_EXPIRATION"
+"AWS_PROFILE=$env:AWS_PROFILE"
+
+# Um perfil com credential_process nao traz a data de vencimento (o Granted imprime None no campo 6); os perfis SSO de verdade trazem.
+# Para o `role sso` seguir o caminho dos SSO, um invólucro chama o assume.ps1 REAL e so acrescenta o vencimento que falta.
+$shim = Join-Path $dir 'assume-shim.ps1'
+Set-Content -LiteralPath $shim -Value @"
+& '$assume' @args
+`$code = `$LASTEXITCODE
+if (-not `$env:AWS_CREDENTIAL_EXPIRATION) { `$env:AWS_CREDENTIAL_EXPIRATION = (Get-Date).ToUniversalTime().AddHours(1).ToString('o') }
+exit `$code
+"@
+$global:_AwsAssume = $shim
 
 "--- role sso ci-fake (assume, compartilha a sessao e troca para o perfil -exported)"
 role sso ci-fake
