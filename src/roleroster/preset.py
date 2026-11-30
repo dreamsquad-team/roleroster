@@ -232,7 +232,7 @@ def read_source(source):
     if len(data) > MAX_BYTES:
         raise PresetError("o preset é grande demais (limite de 64 KB)")
     try:
-        return data.decode("utf-8")
+        return data.decode("utf-8").replace("\r\n", "\n")  # arquivo salvo no Windows: o TOML vale igual e a comparacao tambem
     except UnicodeDecodeError as error:
         raise PresetError("o preset precisa estar em UTF-8") from error
 
@@ -277,7 +277,7 @@ def install_text(text):
     target = installed_path()
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix="preset.")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     os.chmod(tmp, 0o644)
     os.replace(tmp, target)

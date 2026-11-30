@@ -471,9 +471,10 @@ class LoadFilesTest(PowerShellTestCase):
             encoding="utf-8")
 
     def test_exports_only_the_aws_files_expanding_the_tilde_and_ignoring_spaces_and_quotes(self):
-        out, _ = self.ps('Write-Output "c=$env:AWS_CONFIG_FILE"; Write-Output "k=$env:AWS_SHARED_CREDENTIALS_FILE"; '
-                         'Write-Output "b=$env:CONFLUENCE_BASE_URL"')
-        self.assertIn("c=" + str(Path.home()) + "/.aws/config_teste", out.replace("\\", "/") if WINDOWS else out)
+        out, _ = self.ps('Write-Output "h=$HOME"; Write-Output "c=$env:AWS_CONFIG_FILE"; '
+                         'Write-Output "k=$env:AWS_SHARED_CREDENTIALS_FILE"; Write-Output "b=$env:CONFLUENCE_BASE_URL"')
+        home = next(line for line in out.splitlines() if line.startswith("h="))[2:]  # o $HOME que o PowerShell enxerga
+        self.assertIn("c=" + home.replace("\\", "/") + "/.aws/config_teste", out.replace("\\", "/"))
         self.assertIn("k=/tmp/cred_x", out)
         self.assertIn("b=", out)
         self.assertNotIn("b=x", out)
@@ -520,7 +521,7 @@ class LocalGrantedTest(PowerShellTestCase):
     def test_the_local_folder_is_added_to_the_path_and_assume_is_found_there(self):
         out = self.load('Write-Output $global:_AwsAssume; Write-Output $env:PATH')
         assume, path = out.splitlines()
-        self.assertEqual(Path(assume), self.local / "assume.ps1")
+        self.assertTrue(os.path.samefile(assume, self.local / "assume.ps1"), assume)  # no Windows o tmp tem nome curto (RUNNER~1)
         self.assertTrue(path.endswith(os.pathsep + str(self.local)))
 
     def test_the_path_is_left_alone_when_granted_is_not_there(self):

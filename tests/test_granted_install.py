@@ -2,6 +2,7 @@ import hashlib
 import io
 import os
 import stat
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -9,6 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from roleroster import granted, granted_install
+
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32", "assume o shell, as permissoes ou os caminhos do POSIX")
 
 
 class FakeConsole:
@@ -146,6 +149,7 @@ class InstallBinaryTest(unittest.TestCase):
         with self.assertRaises(granted_install.InstallError):
             granted_install.install_binary(self.target)
 
+    @POSIX_ONLY
     def test_the_binary_keeps_execute_permission_only_for_the_owner_to_write(self):
         self.serve(make_tarball(GOOD))
         granted_install.install_binary(self.target)
@@ -247,6 +251,7 @@ class OfferTest(unittest.TestCase):
         self.assertTrue(any(granted_install.DOCS_URL in note for note in console.notes))
         self.assertEqual(console.asked, [])
 
+    @POSIX_ONLY  # no Windows o script do PowerShell poe a pasta no PATH e nao ha rc para editar
     def test_it_warns_when_the_install_folder_is_not_on_the_path(self):
         console = FakeConsole()
         with mock.patch.object(granted_install, "on_path", return_value=False):
@@ -255,6 +260,7 @@ class OfferTest(unittest.TestCase):
 
 
 class ExecutableTest(unittest.TestCase):
+    @POSIX_ONLY
     def test_finds_granted_in_the_local_folder_when_it_is_not_on_the_path(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"HOME": tmp}):
             folder = Path(tmp) / ".local" / "bin"

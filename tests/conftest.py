@@ -6,6 +6,7 @@ caminhos (como o .env) sao calculados na importacao.
 """
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -16,6 +17,11 @@ _HOME = _SANDBOX / "home"
 _HOME.mkdir()
 os.environ["HOME"] = str(_HOME)
 os.environ["ROLEROSTER_HOME"] = str(_SANDBOX / "roleroster_home")
+if sys.platform == "win32":
+    # No Windows o ~ vem do USERPROFILE (nao do HOME) e as pastas do roleroster, do APPDATA e do LOCALAPPDATA
+    os.environ["USERPROFILE"] = str(_HOME)
+    os.environ["APPDATA"] = str(_SANDBOX / "appdata")
+    os.environ["LOCALAPPDATA"] = str(_SANDBOX / "localappdata")
 for _name in ("XDG_CONFIG_HOME", "ZDOTDIR", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_PROFILE"):
     os.environ.pop(_name, None)
 # um terminal com o shell do roleroster ligado exporta ROLEROSTER_*, CONFLUENCE_* e GRANTED_*: nenhum pode vazar para os testes
@@ -29,6 +35,27 @@ def no_real_vault(monkeypatch):
     from roleroster import vault
 
     monkeypatch.setattr(vault, "_keyring", lambda: None)
+    yield
+
+
+WINDOWS_ESSENTIALS = ("SYSTEMROOT", "SystemRoot", "WINDIR", "USERPROFILE", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA")
+
+
+@pytest.fixture(autouse=True)
+def windows_survives_a_cleared_environment(monkeypatch):
+    """No Windows, zerar o ambiente (`clear=True`) apaga o SYSTEMROOT, e o OpenSSL deixa de funcionar
+    (SSLError 0xa080024 ao criar qualquer contexto TLS), alem do USERPROFILE, de onde vem o `~`."""
+    if sys.platform != "win32":
+        yield
+        return
+    original = os.environ.clear
+
+    def clear():
+        kept = {name: os.environ[name] for name in WINDOWS_ESSENTIALS if name in os.environ}
+        original()
+        os.environ.update(kept)
+
+    monkeypatch.setattr(os.environ, "clear", clear)
     yield
 
 

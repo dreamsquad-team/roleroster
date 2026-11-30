@@ -3,6 +3,7 @@ import io
 import os
 import shutil
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,6 +71,8 @@ aws_access_key_id = C
 aws_access_key_id = D
 """
 
+
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32", "assume o shell, as permissoes ou os caminhos do POSIX")
 
 class ReadEntriesTest(unittest.TestCase):
     def setUp(self):
@@ -165,6 +168,7 @@ class PruneExportedTest(unittest.TestCase):
         result = prune_exported(CREDENTIALS, "")
         self.assertEqual(result.strip(), "[manual]\naws_access_key_id = A")
 
+    @POSIX_ONLY
     def test_file_is_rewritten_with_private_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "credentials"
@@ -385,6 +389,7 @@ class SessionTest(unittest.TestCase):
         with mock.patch.object(profiles.time, "time", return_value=self.now):
             return profiles.cmd_session_save(self.args(*a, **kw))
 
+    @POSIX_ONLY
     def test_new_session_opens_a_12_hour_renewal_window_and_is_private(self):
         self.save(self.iso(3600))
         session = profiles.read_session(self.path)

@@ -1,5 +1,6 @@
 import io
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -9,6 +10,7 @@ from unittest import mock
 from roleroster import init, paths
 
 RC = "export PATH=$HOME/bin:$PATH\nalias ll='ls -l'\n"
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32", "assume o shell, as permissoes ou os caminhos do POSIX")
 
 
 class BlockTest(unittest.TestCase):
@@ -55,6 +57,7 @@ class BlockTest(unittest.TestCase):
         self.assertIn("\n" + init.BEGIN, new)
 
 
+@POSIX_ONLY
 class MainTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -232,6 +235,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rc.read_text(), RC)
 
 
+@POSIX_ONLY
 class FishTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -314,6 +318,7 @@ class PathsTest(unittest.TestCase):
             self.assertEqual(paths.home(), Path("/tmp/rr_home"))
             self.assertEqual(paths.session_file(), Path("/tmp/rr_home/state/session"))
 
+    @POSIX_ONLY
     def test_follows_xdg_config_home_when_there_is_no_explicit_home(self):
         env = {"XDG_CONFIG_HOME": "/tmp/xdg"}
         with mock.patch.dict(os.environ, env), mock.patch.dict(os.environ):

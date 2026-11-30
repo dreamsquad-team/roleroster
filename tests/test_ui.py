@@ -109,6 +109,7 @@ class RichOutputTest(unittest.TestCase):
         prompt._rich = RichConsole(file=buffer, width=60, highlight=False, color_system=None)
         return prompt, buffer
 
+    @unittest.skipIf(sys.platform == "win32", "o rich troca as molduras redondas por ASCII no console legado do Windows")
     def test_header_is_a_box_with_title_and_subtitle(self):
         prompt, out = self.console()
         prompt.header("roleroster · primeira configuração", "Cerca de 2 minutos.")
@@ -145,6 +146,7 @@ class RichOutputTest(unittest.TestCase):
         self.assertIn("[inativo] x", text)
         self.assertIn("[bold]literal[/bold]", text)
 
+    @unittest.skipIf(sys.platform == "win32", "o rich troca as molduras redondas por ASCII no console legado do Windows")
     def test_summary_is_a_box_with_a_title_and_all_rows(self):
         prompt, out = self.console()
         prompt.summary("Configuração concluída", [("Config", "~/a"), ("Squads", "2 selecionados")])

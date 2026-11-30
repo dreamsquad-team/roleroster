@@ -423,11 +423,12 @@ class TildeTest(unittest.TestCase):
             home = Path(tmp) / "casa"
             home.mkdir()
             with mock.patch.object(Path, "home", return_value=home):
-                self.assertEqual(onboarding.tilde(home / ".aws" / "config"), "~/.aws/config")
-                self.assertEqual(onboarding.tilde(home.resolve() / ".aws" / "config"), "~/.aws/config")
+                config = f"~{os.sep}.aws{os.sep}config"  # no Windows as barras sao invertidas
+                self.assertEqual(onboarding.tilde(home / ".aws" / "config"), config)
+                self.assertEqual(onboarding.tilde(home.resolve() / ".aws" / "config"), config)
                 self.assertEqual(onboarding.tilde(home), "~")
-                self.assertEqual(onboarding.tilde(Path(str(home) + "2") / "x"), str(home) + "2/x")
-                self.assertEqual(onboarding.tilde(Path("/outro/x")), "/outro/x")
+                self.assertEqual(onboarding.tilde(Path(str(home) + "2") / "x"), str(Path(str(home) + "2") / "x"))
+                self.assertEqual(onboarding.tilde(Path("/outro/x")), str(Path("/outro/x")))
 
 
 class NormalizeBaseUrlTest(unittest.TestCase):

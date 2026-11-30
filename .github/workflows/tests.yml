@@ -54,6 +54,11 @@ jobs:
           role init --yes --no-aws-cli
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem "$env:LOCALAPPDATA\roleroster\bin" | Select-Object Name, Length
+      - name: Navegador do Granted (o que o onboarding grava antes do primeiro login)
+        shell: pwsh
+        run: |
+          python -c "from roleroster import browsers, granted; found = browsers.installed(); print(found); key, label, path = found[0]; print(granted.set_browsers(key, path, path))"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Windows PowerShell 5.1, com o perfil carregado
         shell: pwsh
         run: |
