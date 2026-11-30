@@ -136,7 +136,7 @@ def build_parser():
         "-r", "--rc",
         help="arquivo de configuracao do shell (padrao: ~/.zshrc, ~/.bash_profile no macOS ou ~/.bashrc no Linux)",
     )
-    parser.add_argument("-p", "--preset", help="instala antes o preset da empresa (caminho ou URL https)")
+    parser.add_argument("-p", "--preset", help="instala antes o preset da empresa (caminho, URL https ou repo.git#arquivo)")
     parser.add_argument(
         "-y", "--yes", action="store_true", help="aceita as confirmações sem perguntar (preset e instalação do Granted)"
     )

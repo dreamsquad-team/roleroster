@@ -200,12 +200,16 @@ Sem preset, o roleroster pergunta a URL do portal SSO, a conta e o role do perfi
 
 ```sh
 role init --preset ~/Downloads/empresa.toml               # arquivo local
-role init --preset https://exemplo.com/roleroster.toml    # ou uma URL https
+role init --preset https://exemplo.com/roleroster.toml    # uma URL https pública
+role init --preset git@github.com:empresa/presets.git#empresa.toml   # um arquivo de um repositório git
 role preset                                               # mostra o preset instalado
+role preset --update                                      # busca de novo, da origem em que foi instalado
 role preset -r                                            # remove
 ```
 
-O preset define só URLs, nomes e as convenções das páginas do Confluence, como o título da seção com os perfis e o prefixo das pastas de projetos inativos. Ele também pode trazer perfis SSO diretos, como Sandbox e Production, com uma seção `[[aws.profiles]]` por perfil (`name`, `account_id`, `role` e, opcional, `region`). Esses perfis entram num bloco próprio do arquivo de config da AWS, que o sync reescreve a cada uso a partir da cópia do preset instalada na máquina. Para receber uma mudança, quem já instalou o preset roda `role preset <arquivo>` de novo, e o perfil aparece no `role sso` seguinte. Um perfil escrito à mão com o mesmo nome vence. O roleroster mostra o conteúdo e pede confirmação antes de instalar, e `--yes` pula a pergunta. Instale só presets que a sua empresa publicou. O que você responde no onboarding vale mais do que o preset.
+O preset define só URLs, nomes e as convenções das páginas do Confluence, como o título da seção com os perfis e o prefixo das pastas de projetos inativos. Ele também pode trazer perfis SSO diretos, como Sandbox e Production, com uma seção `[[aws.profiles]]` por perfil (`name`, `account_id`, `role` e, opcional, `region`). Esses perfis entram num bloco próprio do arquivo de config da AWS, que o sync reescreve a cada uso a partir da cópia do preset instalada na máquina. O roleroster guarda a origem do preset, e `role preset --update` busca de novo dela, mostra as linhas que mudaram e pede confirmação (se nada mudou, não pergunta nada). Depois disso o perfil aparece no `role sso` seguinte. Um perfil escrito à mão com o mesmo nome vence. O roleroster mostra o conteúdo e pede confirmação antes de instalar, e `--yes` pula a pergunta. Instale só presets que a sua empresa publicou.
+
+Num repositório privado, use a forma `repo.git#arquivo` (ou `repo.git#arquivo@ref`, com uma branch ou tag). O roleroster roda `git clone --depth 1` com o git da sua máquina, então vale o acesso que o seu git já tem (chave SSH, keychain ou Git Credential Manager), sem `gh` e sem token no roleroster. O clone é temporário, fora das suas pastas: se você escolhe a chave SSH por pasta (`includeIf "gitdir:..."` no `~/.gitconfig`), essa regra não vale para ele, e o jeito é um alias de host no `~/.ssh/config` ou `GIT_SSH_COMMAND="ssh -i ~/.ssh/minha_chave -o IdentitiesOnly=yes" role preset ...`. Só `https` e `ssh` são aceitos, o clone é descartado depois da leitura, e o arquivo tem o limite de 64 KB. O que você responde no onboarding vale mais do que o preset.
 
 ## Comandos
 
@@ -296,7 +300,7 @@ Qualquer outro caso: rode `role doctor`. Ele confere a instalação, a configura
 
 ## Segurança
 
-O roleroster não envia dados para lugar nenhum além do seu Confluence e dos downloads do Granted (GitHub) e da AWS CLI (awscli.amazonaws.com). O token fica no cofre do sistema ou no `.env` com permissão 600. A instalação do Granted e da AWS CLI só acontece com a sua confirmação, e cada arquivo baixado é conferido pelo SHA-256 fixado no pacote. Um preset é mostrado por inteiro antes de entrar. Para relatar uma vulnerabilidade, use o [relato privado do GitHub](https://github.com/dreamsquad-team/roleroster/security/advisories/new).
+O roleroster não envia dados para lugar nenhum além do seu Confluence, dos downloads do Granted (GitHub) e da AWS CLI (awscli.amazonaws.com) e, se você instalar um preset por URL ou repositório, do endereço que você mesmo informou (o `git` da sua máquina faz o clone e cuida das credenciais). O token fica no cofre do sistema ou no `.env` com permissão 600. A instalação do Granted e da AWS CLI só acontece com a sua confirmação, e cada arquivo baixado é conferido pelo SHA-256 fixado no pacote. Um preset é mostrado por inteiro antes de entrar. Para relatar uma vulnerabilidade, use o [relato privado do GitHub](https://github.com/dreamsquad-team/roleroster/security/advisories/new).
 
 ## Desenvolvimento
 

@@ -1,6 +1,8 @@
 import argparse
 import io
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -162,6 +164,144 @@ class SourceTest(unittest.TestCase):
             preset.read_source(str(path))
 
 
+def git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", "-C", str(cwd), *args],
+                   check=True, capture_output=True)
+
+
+@unittest.skipUnless(shutil.which("git"), "precisa do git")
+class GitSourceTest(unittest.TestCase):
+    """Um repositorio de verdade numa pasta temporaria. O roleroster so chama o git, que cuida das credenciais."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "presets.git"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        (self.repo / "acme.toml").write_text(FULL)
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "um")
+        git(self.repo, "tag", "v1")
+        (self.repo / "acme.toml").write_text(FULL.replace('"ACME"', '"ACME2"'))
+        git(self.repo, "commit", "-q", "-am", "dois")
+        self.source = f"{self.repo}#acme.toml"
+        allow = mock.patch.object(preset, "GIT_PROTOCOLS", "file")
+        allow.start()
+        self.addCleanup(allow.stop)
+        self.addCleanup(preset.remove)
+
+    def test_which_origins_are_git(self):
+        for source in ("git@github.com:acme/presets.git#a.toml", "ssh://git@host/acme/presets.git#a.toml",
+                       "https://github.com/acme/presets.git#a.toml"):
+            self.assertTrue(preset.is_git_source(source), source)
+        for source in ("https://exemplo.com/a.toml", "/tmp/a.toml", "~/Downloads/acme.toml"):
+            self.assertFalse(preset.is_git_source(source), source)
+
+    def test_the_file_and_the_ref_come_after_the_hash(self):
+        self.assertEqual(preset.split_git_source("git@h:o/r.git#dir/a.toml@v1"), ("git@h:o/r.git", "dir/a.toml", "v1"))
+        self.assertEqual(preset.split_git_source("git@h:o/r.git#a.toml"), ("git@h:o/r.git", "a.toml", ""))
+
+    def test_a_missing_file_name_or_a_dangerous_one_is_refused(self):
+        for source in ("git@h:o/r.git", "git@h:o/r.git#", "git@h:o/r.git#../a.toml", "git@h:o/r.git#/etc/passwd",
+                       "git@h:o/r.git#-a.toml", "git@h:o/r.git#a.toml@--upload-pack=x", "ext::sh -c x.git#a.toml"):
+            with self.assertRaises(preset.PresetError, msg=source):
+                preset.split_git_source(source)
+
+    def test_it_reads_the_file_from_the_latest_commit(self):
+        self.assertIn('"ACME2"', preset.read_source(self.source))
+
+    def test_a_ref_reads_that_version(self):
+        text = preset.read_source(f"{self.source}@v1")
+        self.assertIn('"ACME"', text)
+        self.assertNotIn("ACME2", text)
+
+    def test_a_file_that_is_not_in_the_repository_is_a_preset_error(self):
+        with self.assertRaises(preset.PresetError) as raised:
+            preset.read_source(f"{self.repo}#nao-existe.toml")
+        self.assertIn("nao-existe.toml", str(raised.exception))
+
+    def test_a_repository_that_does_not_exist_shows_the_git_message(self):
+        with self.assertRaises(preset.PresetError) as raised:
+            preset.read_source(f"{self.repo.parent}/outro.git#acme.toml")
+        self.assertIn("clonar", str(raised.exception))
+        self.assertIn("GIT_SSH_COMMAND", str(raised.exception))
+        self.assertIn("fatal", str(raised.exception))
+
+    def test_only_https_and_ssh_are_allowed_by_default(self):
+        with mock.patch.object(preset, "GIT_PROTOCOLS", "https:ssh"), self.assertRaises(preset.PresetError):
+            preset.read_source(self.source)
+
+    def test_without_git_installed_the_message_says_so(self):
+        with mock.patch.object(preset.shutil, "which", return_value=None), self.assertRaises(preset.PresetError) as raised:
+            preset.read_source(self.source)
+        self.assertIn("git", str(raised.exception))
+
+    def test_the_credentials_are_never_read_or_passed_on_the_command_line(self):
+        with mock.patch.object(preset.subprocess, "run", wraps=subprocess.run) as run:
+            preset.read_source(self.source)
+        for call in run.call_args_list:
+            self.assertNotIn("token", " ".join(call.args[0]).lower())
+            self.assertEqual(call.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "file")
+
+    def test_installing_remembers_the_origin_and_update_fetches_it_again(self):
+        console = FakeConsole()
+        self.assertTrue(preset.install_with_confirmation(console, f"{self.source}@v1", assume_yes=True))
+        self.assertEqual(preset.installed_source(), f"{self.source}@v1")
+        self.assertEqual(preset.load_installed()["base_profile"], "ACME")
+        console = FakeConsole()
+        self.assertTrue(preset.install_with_confirmation(console, self.source, assume_yes=True, update=True))
+        self.assertEqual(preset.load_installed()["base_profile"], "ACME2")
+        self.assertTrue(any("ACME2" in note for note in console.notes), console.notes)
+
+
+class OriginTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.source = Path(tmp.name) / "acme.toml"
+        self.source.write_text(FULL)
+        self.addCleanup(preset.remove)
+
+    def test_a_local_file_is_remembered_by_its_absolute_path(self):
+        preset.install(str(self.source))
+        self.assertEqual(preset.installed_source(), str(self.source.resolve()))
+
+    def test_an_https_url_is_remembered_as_given(self):
+        with mock.patch.object(preset, "read_source", return_value=FULL):
+            preset.install("https://exemplo.com/acme.toml")
+        self.assertEqual(preset.installed_source(), "https://exemplo.com/acme.toml")
+
+    def test_there_is_no_origin_before_any_install_and_remove_forgets_it(self):
+        self.assertIsNone(preset.installed_source())
+        preset.install(str(self.source))
+        preset.remove()
+        self.assertIsNone(preset.installed_source())
+
+    def test_update_with_nothing_new_asks_nothing(self):
+        preset.install(str(self.source))
+        console = FakeConsole()
+        self.assertTrue(preset.install_with_confirmation(console, str(self.source), update=True))
+        self.assertEqual(console.asked, [])
+        self.assertEqual(console.oks, ["O preset já está atualizado"])
+
+    def test_update_shows_what_changed_and_asks(self):
+        preset.install(str(self.source))
+        self.source.write_text(FULL.replace('root_id = "4242"', 'root_id = "9999"'))
+        console = FakeConsole()
+        self.assertTrue(preset.install_with_confirmation(console, str(self.source), update=True))
+        self.assertEqual(console.asked, ["Atualizar o preset?"])
+        self.assertIn('-root_id = "4242"', console.notes)
+        self.assertIn('+root_id = "9999"', console.notes)
+        self.assertEqual(preset.load_installed()["root_id"], "9999")
+
+    def test_declining_an_update_keeps_the_installed_preset(self):
+        preset.install(str(self.source))
+        self.source.write_text(FULL.replace('root_id = "4242"', 'root_id = "9999"'))
+        self.assertFalse(preset.install_with_confirmation(FakeConsole(confirm=False), str(self.source), update=True))
+        self.assertEqual(preset.load_installed()["root_id"], "4242")
+
+
 class InstallTest(unittest.TestCase):
     """Usa a pasta temporaria do conftest (ROLEROSTER_HOME)."""
 
@@ -278,7 +418,7 @@ class PresetCommandTest(unittest.TestCase):
         self.addCleanup(lambda: preset.remove())
 
     def run_command(self, console=None, **kwargs):
-        args = argparse.Namespace(**{"source": str(self.source), "remove": False, "yes": False, **kwargs})
+        args = argparse.Namespace(**{"source": str(self.source), "remove": False, "yes": False, "update": False, **kwargs})
         return profiles.cmd_preset(args, console or FakeConsole())
 
     def test_it_shows_what_the_preset_defines_asks_and_installs(self):
@@ -334,11 +474,29 @@ class PresetCommandTest(unittest.TestCase):
         self.run_command(source=None, remove=True)
         self.assertIn("Não havia", self.warnings[-1])
 
+    def test_update_fetches_from_the_remembered_origin(self):
+        self.assertEqual(self.run_command(FakeConsole()), 0)
+        self.source.write_text(FULL.replace('"ACME"', '"ACME2"'))
+        console = FakeConsole()
+        self.assertEqual(self.run_command(console, source=None, update=True), 0)
+        self.assertEqual(console.asked, ["Atualizar o preset?"])
+        self.assertEqual(preset.load_installed()["base_profile"], "ACME2")
+
+    def test_update_without_a_known_origin_says_how_to_install(self):
+        self.assertEqual(self.run_command(FakeConsole(), source=None, update=True), 1)
+        self.assertIn("role preset <origem>", self.warnings[-1])
+
+    def test_update_does_not_take_an_origin(self):
+        self.assertEqual(self.run_command(FakeConsole(), update=True), 1)
+        self.assertIn("--update", self.warnings[-1])
+
     def test_the_parser_has_short_and_long_options(self):
         parser = profiles.build_parser()
         for flags in (["preset", "x.toml", "-r", "-y"], ["preset", "x.toml", "--remove", "--yes"]):
             args = parser.parse_args(flags)
             self.assertTrue(args.remove and args.yes)
+        self.assertTrue(parser.parse_args(["preset", "-u"]).update)
+        self.assertTrue(parser.parse_args(["preset", "--update"]).update)
 
 
 class InitPresetTest(unittest.TestCase):

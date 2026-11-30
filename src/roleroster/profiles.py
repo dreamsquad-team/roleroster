@@ -177,20 +177,29 @@ def cmd_browser(args, console=None):
 
 
 def cmd_preset(args, console=None):
-    """Mostra o preset instalado, instala um (caminho ou URL https) ou remove."""
+    """Mostra o preset instalado, instala um (caminho, URL https ou repositorio git), atualiza ou remove."""
     console = console or ui.make_console()
     if args.remove:
         warn(ui.ok_line("Preset removido") if preset.remove() else ui.note_line("Não havia preset instalado."))
         return 0
-    if not args.source:
+    source = args.source
+    if args.update:
+        if source:
+            warn(ui.fail_line("Use --update sem origem: ele busca de onde o preset foi instalado."))
+            return 1
+        source = preset.installed_source()
+        if not source:
+            warn(ui.fail_line("Não sei de onde veio o preset. Instale de novo com role preset <origem>."))
+            return 1
+    if not source:
         values, extra = preset.load_installed(), preset.load_installed_profiles()
         if not values and not extra:
-            warn(ui.note_line("Nenhum preset instalado. Instale com role preset <caminho ou URL https>."))
+            warn(ui.note_line("Nenhum preset instalado. Instale com role preset <caminho, URL https ou repo.git#arquivo>."))
             return 0
         console.summary("Preset instalado", preset.describe({"values": values, "profiles": extra}))
         return 0
     try:
-        installed = preset.install_with_confirmation(console, args.source, assume_yes=args.yes)
+        installed = preset.install_with_confirmation(console, source, assume_yes=args.yes, update=args.update)
     except preset.PresetError as error:
         warn(ui.fail_line(str(error)))
         return 1
@@ -510,7 +519,8 @@ def build_parser():
     commands.add_parser("status").set_defaults(run=cmd_status)
     commands.add_parser("browser").set_defaults(run=cmd_browser)
     preset_parser = commands.add_parser("preset")
-    preset_parser.add_argument("source", nargs="?", help="caminho ou URL https do arquivo TOML")
+    preset_parser.add_argument("source", nargs="?", help="caminho, URL https ou repo.git#arquivo do TOML")
+    preset_parser.add_argument("-u", "--update", action="store_true", help="busca de novo da origem em que foi instalado")
     preset_parser.add_argument("-r", "--remove", action="store_true", help="remove o preset instalado")
     preset_parser.add_argument("-y", "--yes", action="store_true", help="instala sem pedir confirmação")
     preset_parser.set_defaults(run=cmd_preset)
