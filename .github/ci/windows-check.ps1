@@ -22,6 +22,12 @@ Set-Content -LiteralPath (Join-Path $dir 'config') -Value "[profile ci-fake]`ncr
 $env:AWS_CONFIG_FILE = (Join-Path $dir 'config')
 $env:AWS_SHARED_CREDENTIALS_FILE = (Join-Path $dir 'credentials')
 
+"--- saida crua do assumego (campos 0 a 12; as credenciais sao de mentira)"
+$env:SHELL = 'ps'
+$raw = & assumego.exe ci-fake 2>$null
+$fields = @("$raw" -split '\s+')
+for ($i = 0; $i -lt $fields.Count; $i++) { "  $i = $($fields[$i])" }
+
 "--- role assume ci-fake (o assume.ps1 do Granted, de verdade)"
 role assume ci-fake
 if ($LASTEXITCODE -ne 0) { throw "role assume saiu com $LASTEXITCODE" }
