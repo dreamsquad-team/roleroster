@@ -329,6 +329,10 @@ Se já instalou a antiga, use `pipx install --force ...` ou `uv tool install --r
 
 `role: command not found`. Depois de `pipx install` ou `uv tool install`, o `~/.local/bin` precisa estar no `PATH`. Rode `pipx ensurepath` ou `uv tool update-shell` e abra um terminal novo.
 
+No Windows, `A execução de scripts foi desabilitada neste sistema` ao abrir o PowerShell. A política de scripts do Windows PowerShell é `Restricted` e o perfil com o `role` não carrega. Rode `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` (o `role init` e o `role doctor --fix` também oferecem isso) e abra um terminal novo. Se uma regra da organização controla a política, peça ao TI para liberar scripts locais.
+
+No Windows, `o termo 'role' não é reconhecido`. Abra um PowerShell (não o Prompt de Comando, que não é suportado), rode `pipx ensurepath` e abra um terminal novo. Se o `role` existir mas o `role sso` disser que precisa do shell, rode `role init`.
+
 Qualquer outro caso: rode `role doctor`. Ele confere a instalação, a configuração e o Confluence, e `role doctor --fix` aplica os consertos automáticos. Com `--online`, ele também testa o token no Confluence.
 
 ## Segurança
