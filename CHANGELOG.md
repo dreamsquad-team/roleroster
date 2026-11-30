@@ -7,6 +7,9 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 ### Adicionado
 - O Chromium entra na lista de navegadores (macOS e Linux, comandos `chromium` e `chromium-browser`), com o modo visitante. O Granted o grava como `CHROMIUM`.
 
+### Corrigido
+- Documentação dos perfis do preset (`[[aws.profiles]]`): o sync reescreve o bloco a partir da cópia do preset instalada na máquina, então uma mudança no arquivo da empresa só chega a quem roda `role preset <arquivo>` de novo. O texto anterior sugeria que chegava sozinha.
+
 ## [1.0.0] - 2026-11-27
 
 Primeira versão estável. A interface (`role sso`, `role console`, `role init`, `role preset`, `role doctor` e as variáveis do `.env`) segue o versionamento semântico daqui em diante.

@@ -29,8 +29,8 @@ e as convencoes das paginas do Confluence.
     inactive_prefix = "Inativ"       # paginas e pastas com este inicio de titulo ficam de fora
 
 Todas as chaves sao opcionais. Os perfis de `[[aws.profiles]]` ficam num bloco proprio do config da AWS
-que o sync reescreve a cada uso: mudar o preset muda os perfis de quem o instalou. Um perfil escrito a mao
-com o mesmo nome vence.
+que o sync reescreve a cada uso a partir da copia instalada: quem ja instalou o preset roda `role preset` de
+novo para receber uma mudanca. Um perfil escrito a mao com o mesmo nome vence.
 """
 import os
 import re
