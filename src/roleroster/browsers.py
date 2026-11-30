@@ -12,8 +12,10 @@ Como cada conta abre no console (ROLEROSTER_CONSOLE_MODE):
 
 Firefox nao usa nenhum desses: o Granted abre cada conta num container (extensao Granted).
 """
+import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -40,6 +42,18 @@ MODES = (
 DEFAULT_MODE = "profile"
 DEFAULT_PROFILE_NAME = "AWS"
 GUEST_MAX_AGE = 2 * 24 * 3600  # diretorios de janelas visitantes mais velhos que isto sao apagados
+GUEST_PREFIX = "visitante-"
+GUEST_MIN_AGE = 60  # uma instancia recem-aberta ainda esta criando a janela: nao mexer
+REAL_WINDOW = 200  # px nas duas dimensoes: as janelas "fantasma" do macOS tem de 24 a 166 de altura
+IDLE_DIR_AGE = 300  # pasta de dados sem nenhum processo usando, parada ha mais que isto (s): e apagada
+
+# Lista as janelas do sistema (so leitura, sem permissao): total e donos (PID) das janelas de verdade.
+LIST_WINDOWS = """
+ObjC.import("CoreGraphics");
+const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, $.kCGNullWindowID)));
+const real = all.filter(w => w.kCGWindowLayer === 0 && Math.min(w.kCGWindowBounds.Width, w.kCGWindowBounds.Height) >= MIN_SIDE);
+JSON.stringify({total: all.length, owners: real.map(w => w.kCGWindowOwnerPID)});
+""".replace("MIN_SIDE", str(REAL_WINDOW))
 
 MAC_EXECUTABLES = {
     "chrome": "Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -96,7 +110,7 @@ def guest_dir(base=None, now=None):
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = int(now if now is not None else time.time())
     for attempt in range(1000):
-        candidate = base / f"visitante-{stamp}-{os.getpid()}-{attempt}"
+        candidate = base / f"{GUEST_PREFIX}{stamp}-{os.getpid()}-{attempt}"
         try:
             candidate.mkdir(mode=0o700)
             return candidate
@@ -118,23 +132,104 @@ def launch_command(browser_path, data_dir, url):
 
 
 def cleanup_old(base=None, max_age=GUEST_MAX_AGE, now=None):
-    """Apaga os diretorios de janelas visitantes antigas. Devolve quantos apagou."""
+    """Apaga as pastas de janelas visitantes que ninguem mais usa. Devolve quantas apagou.
+
+    Uma pasta que algum processo ainda usa nunca e apagada. Sem processo, ela some depois de IDLE_DIR_AGE
+    (a janela foi fechada e a instancia saiu). Se nao deu para listar os processos, vale so `max_age`.
+    """
     base = base or paths.home() / "browser"
     if not base.is_dir():
         return 0
-    limit = (now if now is not None else time.time()) - max_age
+    now = now if now is not None else time.time()
+    live = guest_instances(base)
+    limit = max_age if live is None else IDLE_DIR_AGE
     removed = 0
     for entry in base.iterdir():
-        if entry.name.startswith("visitante-") and entry.is_dir() and entry.stat().st_mtime < limit:
-            shutil.rmtree(entry, ignore_errors=True)
-            removed += 1
+        if not (entry.name.startswith(GUEST_PREFIX) and entry.is_dir()):
+            continue
+        if (live and entry in live.values()) or entry.stat().st_mtime >= now - limit:
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
+        removed += 1
     return removed
+
+
+def guest_instances(base=None):
+    """{pid: pasta} das instancias do navegador abertas com uma pasta visitante do roleroster (None se nao deu para listar).
+
+    So o processo principal conta: os auxiliares (--type=renderer, gpu...) repetem a mesma pasta no comando.
+    """
+    base = base or paths.home() / "browser"
+    marker = f"--user-data-dir={base}/{GUEST_PREFIX}"
+    try:
+        done = subprocess.run(["ps", "-axo", "pid=,args="], capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode:
+        return None
+    listing = done.stdout
+    found = {}
+    for line in listing.splitlines():
+        pid, _, args = line.strip().partition(" ")
+        if pid.isdigit() and marker in args and " --type=" not in args:
+            name = args.split(marker, 1)[1].split(" ", 1)[0]
+            found[int(pid)] = base / (GUEST_PREFIX + name)
+    return found
+
+
+def window_owners():
+    """PIDs que tem uma janela de verdade (macOS). None se nao deu para saber: nesse caso ninguem e encerrado."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        done = subprocess.run(["osascript", "-l", "JavaScript", "-e", LIST_WINDOWS],
+                              capture_output=True, text=True, timeout=15, check=False)
+        data = json.loads(done.stdout) if done.returncode == 0 else {}
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if not data.get("total"):  # sem janela nenhuma no sistema: o servidor de janelas nao respondeu
+        return None
+    return set(data.get("owners", []))
+
+
+def started_at(folder, default):
+    """Quando a janela foi aberta, pelo nome da pasta (visitante-<epoch>-<pid>-<n>)."""
+    try:
+        return int(folder.name.split("-")[1])
+    except (IndexError, ValueError):
+        return default
+
+
+def reap_idle_guests(base=None, now=None):
+    """Encerra as instancias visitantes do roleroster que ficaram vivas sem janela. Devolve quantas.
+
+    No macOS, fechar a ultima janela do Chrome nao encerra o programa: cada `role console` deixaria um
+    Chrome invisivel, com o mesmo ID do Chrome do trabalho e o mesmo icone do Dock. So mexe em processo cujo
+    comando leva a pasta visitante do roleroster, e so com a certeza de que nao ha janela (senao nao faz nada).
+    Nao espera a saida: o navegador leva uns 5 s para fechar, e a pasta dele e apagada pela proxima limpeza.
+    """
+    guests = guest_instances(base)
+    owners = window_owners() if guests else None
+    if owners is None:
+        return 0
+    now = now if now is not None else time.time()
+    reaped = 0
+    for pid, folder in guests.items():
+        if pid in owners or now - started_at(folder, now) < GUEST_MIN_AGE:
+            continue
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            continue
+        reaped += 1
+    return reaped
 
 
 def open_guest(url, browser_path, base=None):
     """Abre `url` numa janela visitante. So os baseados em Chromium (Chrome, Brave, Edge e Chromium)."""
     if not url.startswith("https://"):
         raise ValueError("a URL do console precisa começar com https://")
+    reap_idle_guests(base)
     cleanup_old(base)
     data_dir = guest_dir(base)
     subprocess.Popen(
