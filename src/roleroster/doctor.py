@@ -12,14 +12,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import awscli_install, browsers, confluence, granted, granted_install, init, onboarding, vault
+from . import awscli_install, browsers, confluence, granted, granted_install, init, onboarding, paths, vault
 from . import awsconfig as sync
 
 TESTED_GRANTED = granted_install.VERSION
 OK, WARN, FAIL = "ok", "warn", "fail"
 
 INSTALL_HINTS = {
-    "fzf": {"darwin": "brew install fzf", "linux": "sudo apt install fzf (ou o gerenciador da sua distribuição)"},
+    "fzf": {
+        "darwin": "brew install fzf",
+        "linux": "sudo apt install fzf (ou o gerenciador da sua distribuição)",
+        "windows": "winget install fzf",
+    },
 }
 
 
@@ -29,14 +33,14 @@ class Result:
 
 
 def install_hint(tool):
-    platform = "darwin" if sys.platform == "darwin" else "linux" if sys.platform.startswith("linux") else ""
+    platform = {"darwin": "darwin", "win32": "windows"}.get(sys.platform, "linux" if sys.platform.startswith("linux") else "")
     return INSTALL_HINTS[tool].get(platform, "veja a documentação do programa para o seu sistema")
 
 
 def granted_version():
     try:
         command = [granted.executable() or "granted", "--version"]
-        done = subprocess.run(command, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        done = subprocess.run(command, **paths.CAPTURE_TEXT, timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     match = re.search(r"\d+\.\d+\.\d+", done.stdout + done.stderr)
@@ -51,6 +55,16 @@ def check_python():
     return [Result(OK, f"Python {version}")]
 
 
+def find_assume():
+    """O script assume do Granted (assume.ps1 no Windows), no PATH ou onde o `role init` o instala."""
+    if paths.is_windows():
+        folders = os.environ.get("PATH", "").split(os.pathsep) + [str(granted_install.bin_dir())]
+        return any(folder and (Path(folder) / "assume.ps1").is_file() for folder in folders)
+    brew_assume = Path(os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew"), "bin", "assume")
+    assume_paths = [brew_assume, granted_install.bin_dir() / "assume"]
+    return bool(shutil.which("assume") or any(path.exists() for path in assume_paths))
+
+
 def check_granted():
     if not granted.executable():
         hint = f"rode role doctor --fix ou role init para instalar. Manual: {granted_install.manual_hint()}"
@@ -62,9 +76,7 @@ def check_granted():
         results.append(Result(WARN, f"Granted {version}", hint))
     else:
         results.append(Result(OK, f"Granted {version or '(versão não identificada)'}"))
-    brew_assume = Path(os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew"), "bin", "assume")
-    assume_paths = [brew_assume, granted_install.bin_dir() / "assume"]
-    if not (shutil.which("assume") or any(path.exists() for path in assume_paths)):
+    if not find_assume():
         hint = "reinstale o Granted: " + granted_install.manual_hint()
         results.append(Result(FAIL, "Script assume do Granted não encontrado", hint))
     return results
@@ -92,21 +104,36 @@ def check_shell():
     shell = init.detect_shell()
     if not shell:
         text = "Não consegui identificar o seu shell (a variável SHELL está vazia)"
-        return [Result(WARN, text, "rode role init --shell zsh, role init --shell bash ou role init --shell fish")]
+        return [Result(WARN, text, "rode role init --shell zsh, bash, fish ou powershell")]
     if shell not in init.SHELLS:
         return [Result(WARN, f"O shell {shell} ainda não é suportado", f"suportados: {', '.join(init.SHELLS)}")]
-    rc = init.rc_path(shell)
-    if not (rc.exists() and init.BEGIN in rc.read_text()):
-        return [Result(FAIL, f"A integração com o {shell} não está ligada", "role init", fix=lambda: _run_init(shell))]
+    rcs = init.rc_paths(shell)
+    label = "PowerShell" if shell == "powershell" else shell
+    if not all(rc.exists() and init.BEGIN in init.read_rc(rc, shell) for rc in rcs):
+        return [Result(FAIL, f"A integração com o {label} não está ligada", "role init", fix=lambda: _run_init(shell))]
     script = Path(init.paths.shell_dir(), init.script_name(shell))
-    if not script.exists() or script.read_text() != init.packaged_script(shell):
+    if not script.exists() or init._read_script(script, shell) != init.packaged_script(shell):
         return [Result(WARN, "O script de shell está desatualizado", "role init", fix=lambda: _run_init(shell))]
-    return [Result(OK, f"Integração com o {shell} ligada ({onboarding.tilde(rc)})")]
+    results = [Result(OK, f"Integração com o {label} ligada ({', '.join(onboarding.tilde(rc) for rc in rcs)})")]
+    blocked = init.blocked_executables()
+    if blocked:
+        names = ", ".join(Path(exe).stem for exe in blocked)
+        hint = "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned, ou role doctor --fix"
+        results.append(Result(FAIL, f"O PowerShell ({names}) bloqueia scripts: o perfil com o role não carrega", hint,
+                              fix=lambda: _fix_execution_policy(blocked)))
+    return results
 
 
 def _run_init(shell):
-    init.install_script()
+    init.install_script(shell)
     return "script de shell atualizado"
+
+
+def _fix_execution_policy(blocked):
+    for executable in blocked:
+        if not init.allow_local_scripts(executable):
+            raise RuntimeError("uma regra da sua organização controla a política; peça ao TI")
+    return "scripts locais liberados para o seu usuário (RemoteSigned)"
 
 
 def _fix_granted_config():
@@ -128,7 +155,7 @@ def check_granted_config():
     if not granted.executable():
         return []
     path = granted.config_path()
-    text = path.read_text() if path.exists() else ""
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
     wrong = [key for key, value in granted.REQUIRED.items() if granted.current_value(text, key) != value]
     if wrong:
         hint = "sem isso o assume pergunta o sufixo no meio da renovação"
@@ -173,8 +200,10 @@ def check_env_file():
     path = confluence.ENV_PATH
     if not path.exists():
         return [Result(WARN, "Ainda não há .env do roleroster", "role sso")]
+    if paths.is_windows():  # o chmod nao existe no Windows: a pasta do perfil do usuario ja e protegida por usuario
+        return [Result(OK, ".env na pasta do seu usuário")]
     mode = path.stat().st_mode & 0o777
-    if mode != 0o600 and os.name == "posix":
+    if mode != 0o600:
         return [Result(WARN, f".env com permissão {oct(mode)[2:]} (deveria ser 600)",
                        fix=lambda: (path.chmod(0o600), "permissão do .env ajustada para 600")[1])]
     return [Result(OK, ".env com permissão 600")]

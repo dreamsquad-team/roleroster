@@ -2,7 +2,9 @@
 
 macOS com Homebrew usa o comando oficial do brew. No Linux, e no macOS sem Homebrew, baixa o
 binario da versao testada no GitHub, confere o SHA-256 (fixado aqui, dentro do pacote publicado
-no PyPI) e copia `granted`, `assume` e `assumego` para ~/.local/bin, sem sudo.
+no PyPI) e copia `granted`, `assume` e `assumego` para ~/.local/bin, sem sudo. No Windows baixa o
+zip, confere o SHA-256 e copia `granted.exe`, `assumego.exe` e `assume.ps1` para
+%LOCALAPPDATA%\\roleroster\\bin, sem administrador.
 
 Ao subir a versao testada, atualize VERSION e SHA256 (os hashes saem do checksums.txt da release).
 """
@@ -15,9 +17,10 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
-from . import ui
+from . import paths, ui
 
 VERSION = "0.40.0"
 DOCS_URL = "https://docs.granted.dev/getting-started"
@@ -29,8 +32,11 @@ SHA256 = {  # (sistema, arquitetura) -> SHA-256 do granted_<VERSION>_<sistema>_<
     ("darwin", "x86_64"): "36fc177120d23c429aa602e81772578ab7e3e07373b6fa13e6f4d477660af515",
     ("linux", "arm64"): "0da965ca9b8200ce75794be246677a2f15909a9a87db89a9dc512aecee09a55d",
     ("linux", "x86_64"): "c55e2ccaf60ed810b5d389f558c9a48a35b356375d7fe6666b19b98695eda794",
+    ("windows", "arm64"): "985207148d3c8edde74af7b1c4686ec089159935f49a4a0d4c32c69368ff1a23",  # ..._windows_<arq>.zip
+    ("windows", "x86_64"): "bc156d2923ac83f15f708e89324da043a74e45d7768882ba12acc14c7209d822",
 }
 FILES = ("granted", "assume", "assume.fish")  # so estes nomes saem do tar; o resto (assume.bat, ps1) nao serve aqui
+WINDOWS_FILES = ("granted.exe", "assumego.exe", "assume.ps1")  # o que o roleroster usa do zip do Windows
 MAX_BYTES = 60 * 1024 * 1024
 TIMEOUT = 60
 
@@ -40,7 +46,7 @@ class InstallError(Exception):
 
 
 def bin_dir():
-    return Path.home() / ".local" / "bin"
+    return paths.local_bin()
 
 
 def machine():
@@ -49,9 +55,9 @@ def machine():
     return system, arch
 
 
-def tarball_name():
+def archive_name():
     system, arch = machine()
-    return f"granted_{VERSION}_{system}_{arch}.tar.gz"
+    return f"granted_{VERSION}_{system}_{arch}." + ("zip" if system == "windows" else "tar.gz")
 
 
 def method():
@@ -64,7 +70,7 @@ def method():
 def describe(how):
     if how == "brew":
         return "brew tap fwdcloudsec/granted && brew install fwdcloudsec/granted/granted"
-    name = tarball_name()
+    name = archive_name()
     return f"baixar o Granted {VERSION} ({name}) do GitHub, conferir o SHA-256 e copiar para {tilde(bin_dir())}"
 
 
@@ -102,16 +108,18 @@ def _write_executable(path, content):
     tmp = path.with_name(path.name + ".novo")
     tmp.write_bytes(content)
     os.chmod(tmp, 0o755)
-    os.replace(tmp, path)
+    os.replace(tmp, path)  # no Windows falha se o programa estiver em uso (OSError, tratado em offer)
 
 
 def install_binary(target=None):
     """Baixa, confere o SHA-256 e copia para `target` (padrao ~/.local/bin). Devolve a pasta."""
-    data = fetch(RELEASE_URL.format(version=VERSION, name=tarball_name()))
+    data = fetch(RELEASE_URL.format(version=VERSION, name=archive_name()))
     if hashlib.sha256(data).hexdigest() != SHA256[machine()]:
         raise InstallError("o SHA-256 do arquivo baixado não confere com o esperado; nada foi instalado")
     target = target or bin_dir()
     target.mkdir(parents=True, exist_ok=True)
+    if machine()[0] == "windows":
+        return _install_zip(data, target)
     try:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
             contents = {}
@@ -130,9 +138,26 @@ def install_binary(target=None):
     return target
 
 
+def _install_zip(data, target):
+    """Windows: tira do zip so os arquivos de WINDOWS_FILES (o assumego.exe e um arquivo, nao um link)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = {info.filename: info for info in archive.infolist()}
+            contents = {}
+            for member in WINDOWS_FILES:
+                if member not in names or names[member].is_dir():
+                    raise InstallError(f"{member} não está no pacote")
+                contents[member] = archive.read(names[member])
+    except zipfile.BadZipFile as error:
+        raise InstallError(f"o pacote do Granted veio num formato inesperado ({error})") from None
+    for member, content in contents.items():
+        _write_executable(target / member, content)
+    return target
+
+
 def install_brew():
     for command in BREW_COMMANDS:
-        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        done = subprocess.run(command, **paths.CAPTURE_TEXT, stdin=subprocess.DEVNULL)
         if done.returncode != 0:
             tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
             raise InstallError(f"`{' '.join(command)}` falhou: {' '.join(tail)}")
@@ -176,11 +201,11 @@ def offer(console, assume_yes=False):
     try:
         with ui.spinner("Instalando o Granted"):
             message = install(how)
-    except InstallError as error:
+    except (InstallError, OSError) as error:
         console.fail(str(error))
         console.note(f"Instalação manual: {manual_hint()}")
         return False
     console.ok(message)
-    if not on_path():
+    if not on_path() and not paths.is_windows():  # no Windows o script do PowerShell poe a pasta no PATH
         console.warn(f"{tilde(bin_dir())} não está no PATH. Acrescente ao seu rc: export PATH=\"$PATH:{tilde(bin_dir())}\"")
     return True

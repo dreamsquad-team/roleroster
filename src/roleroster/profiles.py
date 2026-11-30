@@ -253,6 +253,8 @@ def cmd_open_console(args, stdin=None):
 
     A URL carrega credenciais temporarias; por isso vem pelo stdin e nao como argumento.
     """
+    if stdin is None and hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8-sig", errors="replace")  # no Windows o padrao e a pagina de codigo local
     url = (stdin or sys.stdin).readline().strip()
     browser_path = os.environ.get("ROLEROSTER_BROWSER_PATH", "")
     if not browser_path or not Path(browser_path).exists():
@@ -284,7 +286,7 @@ def parse_expiration(text):
 def read_session(path):
     session = {}
     if path.exists():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             key, sep, value = line.partition("=")
             if sep:
                 session[key.strip()] = value.strip()
@@ -434,11 +436,11 @@ def run_fzf(lines, query, list_only):
             "--header=digite parte do nome, cliente, conta ou role", "--query", query,
             "--select-1", "--exit-0",
         ]
-    return subprocess.run(command, input="\n".join(lines), stdout=subprocess.PIPE, text=True)
+    return subprocess.run(command, input="\n".join(lines), stdout=subprocess.PIPE, encoding="utf-8")
 
 
 def cmd_pick(args):
-    entries = read_entries(config_path(args).read_text())
+    entries = read_entries(config_path(args).read_text(encoding="utf-8"))
     chosen = exact_match(args.terms, entries)
     if chosen:
         print(chosen)
@@ -479,7 +481,7 @@ def prune_exported(text, keep):
 def write_private(path, text):
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".credentials.")
     try:
-        with os.fdopen(fd, "w") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
@@ -492,9 +494,9 @@ def cmd_prune(args):
     path = credentials_path(args)
     if not path.exists():
         return 0
-    old_text = path.read_text()
+    old_text = path.read_text(encoding="utf-8")
     new_text = prune_exported(old_text, args.keep)
-    if new_text != old_text or (path.stat().st_mode & 0o777) != 0o600:
+    if new_text != old_text or (os.name == "posix" and (path.stat().st_mode & 0o777) != 0o600):
         write_private(path, new_text)
     return 0
 

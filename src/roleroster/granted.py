@@ -16,6 +16,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import paths
+
 REQUIRED = {"ExportCredsToAWS": "true", "ExportCredentialSuffix": '"exported"'}
 
 
@@ -52,16 +54,17 @@ def with_setting(text, key, value):
 
 def _write_private(path, text):
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
-    with os.fdopen(fd, "w") as handle:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 
 
 def executable():
-    """Caminho do granted: no PATH ou em ~/.local/bin (onde o `role init` instala sem Homebrew)."""
+    """Caminho do granted: no PATH ou na pasta onde o `role init` instala sem Homebrew (~/.local/bin; no Windows,
+    %LOCALAPPDATA%\\roleroster\\bin)."""
     found = shutil.which("granted")
-    local = Path.home() / ".local" / "bin" / "granted"
+    local = paths.local_bin() / ("granted.exe" if paths.is_windows() else "granted")
     return found or (str(local) if local.is_file() and os.access(local, os.X_OK) else None)
 
 
@@ -79,7 +82,7 @@ def ensure_settings():
     path = config_path()
     if not path.exists():
         _create_default_config()
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     changed = []
     for key, value in REQUIRED.items():
         if current_value(text, key) != value:
@@ -95,7 +98,7 @@ def browser_missing():
     if not executable():
         return False
     path = config_path()
-    value = current_value(path.read_text(), "DefaultBrowser") if path.exists() else None
+    value = current_value(path.read_text(encoding="utf-8"), "DefaultBrowser") if path.exists() else None
     return value in (None, "", '""')
 
 
@@ -115,7 +118,7 @@ def set_browsers(browser_key, browser_path, sso_path):
         return False
     ensure_settings()  # cria o config se for a primeira vez
     path = config_path()
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     for key, value in (
         ("DefaultBrowser", quote(browser_key.upper())),
         ("CustomBrowserPath", quote(browser_path)),
