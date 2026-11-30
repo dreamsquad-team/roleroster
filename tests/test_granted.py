@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from support import assert_mode  # noqa: E402
+
 from roleroster import granted
 
 FULL = '''DefaultBrowser = "CHROME"
@@ -122,7 +124,7 @@ class EnsureSettingsTest(unittest.TestCase):
         self.assertIn('DefaultBrowser = "CHROME"', text)
         self.assertEqual(granted.current_value(text, "ExportCredentialSuffix"), '"exported"')
         if os.name == "posix":  # o Windows nao tem chmod 600
-            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+            assert_mode(self, self.path, 0o600)
 
     def test_fixes_export_creds_when_it_is_off(self):
         self.write(FULL.replace("ExportCredsToAWS = true", "ExportCredsToAWS = false"))

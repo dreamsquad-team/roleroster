@@ -25,8 +25,10 @@ $env:AWS_SHARED_CREDENTIALS_FILE = (Join-Path $dir 'credentials')
 "--- role assume ci-fake (o assume.ps1 do Granted, de verdade)"
 role assume ci-fake
 if ($LASTEXITCODE -ne 0) { throw "role assume saiu com $LASTEXITCODE" }
-if ($env:AWS_ACCESS_KEY_ID -ne 'AKIAIOSFODNN7EXAMPLE') { throw "o assume nao exportou as credenciais (AWS_ACCESS_KEY_ID='$env:AWS_ACCESS_KEY_ID')" }
-if ($env:AWS_PROFILE -ne 'ci-fake') { throw "AWS_PROFILE esperado ci-fake, veio '$env:AWS_PROFILE'" }
+# Com ExportCredsToAWS o Granted grava as chaves no arquivo de credenciais (perfil -exported) em vez de so exporta-las
+if ($env:AWS_PROFILE -notin 'ci-fake', 'ci-fake-exported') { throw "AWS_PROFILE inesperado: '$env:AWS_PROFILE'" }
+if (-not $env:AWS_CREDENTIAL_EXPIRATION) { throw 'o assume nao informou quando a credencial vence (AWS_CREDENTIAL_EXPIRATION)' }
+"AWS_PROFILE=$env:AWS_PROFILE vence em $env:AWS_CREDENTIAL_EXPIRATION"
 
 "--- role sso ci-fake (assume, compartilha a sessao e troca para o perfil -exported)"
 role sso ci-fake

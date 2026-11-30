@@ -3,6 +3,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
+from support import POSIX_ONLY  # noqa: E402
+
 from roleroster import cli, helptext
 
 
@@ -58,6 +60,7 @@ class HelpTest(unittest.TestCase):
 
 
 class DispatchTest(unittest.TestCase):
+    @POSIX_ONLY
     def test_shell_commands_explain_that_they_need_the_shell(self):
         for command in ("sso", "console", "assume"):
             code, _, err = run(command)
@@ -87,12 +90,14 @@ class DispatchTest(unittest.TestCase):
 
 
 class RunGrantedTest(unittest.TestCase):
+    @POSIX_ONLY
     def test_executes_the_binary_with_the_arguments(self):
         with mock.patch.object(cli.granted, "executable", return_value="/bin/granted"), \
                 mock.patch.object(cli.os, "execv") as execv:
             cli.run_granted(["doctor"])
         execv.assert_called_once_with("/bin/granted", ["/bin/granted", "doctor"])
 
+    @POSIX_ONLY
     def test_explains_how_to_install_when_it_is_missing(self):
         with mock.patch.object(cli.granted, "executable", return_value=None):
             err = io.StringIO()

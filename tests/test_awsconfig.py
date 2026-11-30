@@ -1,9 +1,10 @@
 import os
-import stat
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from support import assert_mode  # noqa: E402
 
 from roleroster import paths, settings  # noqa: E402
 from roleroster.awsconfig import (  # noqa: E402
@@ -155,7 +156,7 @@ class WriteAtomicTest(unittest.TestCase):
             path.chmod(0o640)
             write_atomic(path, "new")
             self.assertEqual(path.read_text(), "new")
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o640)
+            assert_mode(self, path, 0o640)
             self.assertEqual(os.listdir(tmp), ["config"])
 
 
@@ -280,7 +281,7 @@ class AlternativeConfigPathTest(unittest.TestCase):
             sync.write_config(path, plan)
             self.assertIn(ACCOUNTS_HEADER, path.read_text())
             self.assertIn(MANUAL_HEADER, path.read_text())
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+            assert_mode(self, path, 0o644)
             self.assertFalse((paths.home() / "backup").exists())
 
     def test_rewriting_an_existing_config_keeps_no_copy_of_it(self):

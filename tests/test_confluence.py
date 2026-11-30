@@ -1,11 +1,12 @@
 import io
 import os
-import stat
 import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
 from unittest import mock
+
+from support import assert_mode  # noqa: E402
 
 from roleroster import confluence  # noqa: E402
 from roleroster.confluence import (  # noqa: E402
@@ -240,8 +241,8 @@ class SaveEnvTest(unittest.TestCase):
         path = Path(self.tmp.name) / "nova" / "pasta" / ".env"
         save_env({"A": "1"}, path=path)
         self.assertEqual(path.read_text(), "A=1\n")
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        assert_mode(self, path, 0o600)
+        assert_mode(self, path.parent, 0o700)
 
     def test_remove_drops_the_line_and_the_environment_variable(self):
         os.environ["LEGADO"] = "1"
@@ -252,7 +253,7 @@ class SaveEnvTest(unittest.TestCase):
 
     def test_file_is_private_and_environment_is_updated(self):
         save_env({"CONFLUENCE_TOKEN": "t"}, path=self.path)
-        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        assert_mode(self, self.path, 0o600)
         self.assertEqual(os.environ["CONFLUENCE_TOKEN"], "t")
         self.assertEqual(os.listdir(self.tmp.name), [".env"])
 
