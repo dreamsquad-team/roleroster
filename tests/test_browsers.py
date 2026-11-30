@@ -1,16 +1,18 @@
 import json
 import os
-import stat
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from support import POSIX_ONLY, assert_mode
+
 from roleroster import browsers
 
 
 class FindTest(unittest.TestCase):
+    @POSIX_ONLY
     def test_chromium_is_found_by_either_linux_command_and_on_macos(self):
         for command in ("chromium", "chromium-browser"):
             with mock.patch.object(browsers.sys, "platform", "linux"), \
@@ -45,10 +47,6 @@ class FindTest(unittest.TestCase):
             self.assertEqual(browsers.find("chrome"), "/usr/bin/google-chrome-stable")
             self.assertIsNone(browsers.find("brave"))
 
-    def test_windows_is_not_supported_yet(self):
-        with mock.patch.object(browsers.sys, "platform", "win32"):
-            self.assertIsNone(browsers.find("chrome"))
-
     def test_installed_keeps_the_declared_order_and_skips_missing_ones(self):
         paths = {"edge": "/e", "chrome": "/c"}
         with mock.patch.object(browsers, "find", side_effect=paths.get):
@@ -68,7 +66,7 @@ class GuestTest(unittest.TestCase):
         first = browsers.guest_dir(self.base)
         second = browsers.guest_dir(self.base)
         self.assertNotEqual(first, second)
-        self.assertEqual(stat.S_IMODE(first.stat().st_mode), 0o700)
+        assert_mode(self, first, 0o700)
 
     def test_the_directory_name_never_repeats_even_in_the_same_second_and_process(self):
         names = {browsers.guest_dir(self.base, now=1000).name for _ in range(5)}

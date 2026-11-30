@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from support import POSIX_ONLY  # noqa: E402
 from test_granted_install import FakeConsole
 
 from roleroster import awscli_install as aws
@@ -62,6 +63,7 @@ class ExtractZipTest(unittest.TestCase):
         self.dest = Path(tmp.name) / "out"
         self.dest.mkdir()
 
+    @POSIX_ONLY
     def test_files_keep_their_permissions(self):
         aws.extract_zip(make_zip({"aws/install": ("exec", b"#!/bin/sh\n"), "aws/dist/data.json": b"{}"}), self.dest)
         self.assertTrue(os.access(self.dest / "aws" / "install", os.X_OK))
@@ -115,6 +117,7 @@ class InstallZipTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    @POSIX_ONLY
     def test_runs_the_official_installer_with_the_user_folders(self):
         self.serve(make_zip({"aws/install": ("exec", b"#!/bin/sh\n")}))
         done = mock.Mock(returncode=0, stdout="", stderr="")
@@ -214,6 +217,7 @@ class OfferTest(unittest.TestCase):
         self.assertTrue(any(aws.DOCS_URL in note for note in console.notes))
         self.assertEqual(console.asked, [])
 
+    @POSIX_ONLY
     def test_it_warns_when_the_install_folder_is_not_on_the_path(self):
         console = FakeConsole()
         with mock.patch.object(aws, "on_path", return_value=False):
@@ -222,6 +226,7 @@ class OfferTest(unittest.TestCase):
 
 
 class ExecutableTest(unittest.TestCase):
+    @POSIX_ONLY
     def test_finds_aws_in_the_local_folder_when_it_is_not_on_the_path(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(Path, "home", return_value=Path(tmp)):
             folder = Path(tmp) / ".local" / "bin"

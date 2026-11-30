@@ -1,5 +1,4 @@
 import os
-import stat
 import sys
 import tempfile
 import unittest
@@ -9,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fakes import FakeKeyring  # noqa: E402
+from support import assert_mode  # noqa: E402
 
 from roleroster import awsconfig as sync  # noqa: E402
 from roleroster import (  # noqa: E402
@@ -585,7 +585,7 @@ class FirstRunTest(EnvTestCase):
         self.assertEqual(saved["CONFLUENCE_TOKEN"], "tok=en")
         self.assertEqual(saved["CONFLUENCE_ROOT_ID"], "123")
         self.assertEqual(saved["CONFLUENCE_SQUAD_IDS"], "22,33")
-        self.assertEqual(stat.S_IMODE(self.env_path.stat().st_mode), 0o600)
+        assert_mode(self, self.env_path, 0o600)
         self.assertTrue(any(onboarding.TOKEN_URL in text for text in console.notes))
         self.assertIn("2 squads: Squad B, Squad C", console.oks)
 

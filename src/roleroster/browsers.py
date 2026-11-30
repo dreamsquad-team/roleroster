@@ -181,7 +181,7 @@ def guest_instances(base=None):
     So o processo principal conta: os auxiliares (--type=renderer, gpu...) repetem a mesma pasta no comando.
     """
     base = base or paths.home() / "browser"
-    marker = f"--user-data-dir={base}/{GUEST_PREFIX}"
+    marker = f"--user-data-dir={base}{os.sep}{GUEST_PREFIX}"
     try:
         done = subprocess.run(["ps", "-axo", "pid=,args="], **paths.CAPTURE_TEXT, timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired):

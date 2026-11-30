@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fakes import FakeKeyring  # noqa: E402
+from support import POSIX_ONLY, assert_mode
 
 from roleroster import confluence, doctor, granted, init, onboarding, profiles, vault  # noqa: E402
 from roleroster.confluence import ConfluenceAuthError, ConfluenceError  # noqa: E402
@@ -79,6 +80,7 @@ class DoctorTestCase(unittest.TestCase):
 
 
 class InstallChecksTest(DoctorTestCase):
+    @POSIX_ONLY
     def test_everything_installed_is_ok(self):
         self.assertEqual(set(self.statuses(doctor.check_granted() + doctor.check_optional_tools())), {doctor.OK})
 
@@ -97,6 +99,7 @@ class InstallChecksTest(DoctorTestCase):
         self.assertEqual(result.status, doctor.WARN)
         self.assertIn(doctor.TESTED_GRANTED, result.hint)
 
+    @POSIX_ONLY
     def test_optional_tools_warn_but_never_fail(self):
         with mock.patch.object(doctor.shutil, "which", lambda name: None):
             results = doctor.check_optional_tools()
@@ -160,12 +163,13 @@ class ConfigChecksTest(DoctorTestCase):
         del os.environ["AWS_CONFIG_FILE"]
         self.assertEqual(doctor.check_aws_files()[0].status, doctor.WARN)
 
+    @POSIX_ONLY
     def test_a_loose_env_permission_is_fixed_by_the_fix(self):
         self.env_path.chmod(0o644)
         result = doctor.check_env_file()[0]
         self.assertEqual(result.status, doctor.WARN)
         result.fix()
-        self.assertEqual(self.env_path.stat().st_mode & 0o777, 0o600)
+        assert_mode(self, self.env_path, 0o600)
 
     def test_granted_config_missing_the_required_keys_is_fixable(self):
         home = self.root / "home"
@@ -274,6 +278,7 @@ class RunTest(DoctorTestCase):
             self.addCleanup(patch.stop)
         return doctor.run(console, **kwargs), console
 
+    @POSIX_ONLY
     def test_exit_code_is_zero_without_failures_and_one_with(self):
         code, console = self.run_doctor()
         self.assertEqual(code, 0)
@@ -287,6 +292,7 @@ class RunTest(DoctorTestCase):
         _, console = self.run_doctor()
         self.assertEqual(console.of("step")[:3], ["Instalação", "Configuração", "Confluence"])
 
+    @POSIX_ONLY
     def test_it_suggests_fix_when_something_is_fixable_and_stays_quiet_otherwise(self):
         self.env_path.chmod(0o644)
         _, console = self.run_doctor()
@@ -295,10 +301,11 @@ class RunTest(DoctorTestCase):
         _, console = self.run_doctor()
         self.assertFalse(any("--fix" in text for text in console.of("note")))
 
+    @POSIX_ONLY
     def test_fix_applies_the_automatic_repairs_and_the_summary_reflects_it(self):
         self.env_path.chmod(0o644)
         code, console = self.run_doctor(fix=True)
-        self.assertEqual(self.env_path.stat().st_mode & 0o777, 0o600)
+        assert_mode(self, self.env_path, 0o600)
         self.assertIn("Consertos", console.of("step"))
         self.assertTrue(any("permissão do .env ajustada" in text for text in console.of("ok")))
         self.assertFalse(any("--fix" in text for text in console.of("note")))

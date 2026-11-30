@@ -4,6 +4,15 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+### Adicionado
+- Suporte ao Windows, no PowerShell: o Windows PowerShell 5.1 e o PowerShell 7. O `role init` grava o bloco no perfil `CurrentUserAllHosts` de cada edição instalada, com a função `role` (`sso`, `console`, `assume`) e a renovação automática no prompt, num `roleroster.ps1` que faz o mesmo que o `roleroster.sh`. Também baixa o Granted 0.40.0 para o Windows (zip, x86_64 e arm64, com o SHA-256 fixado) em `%LOCALAPPDATA%\roleroster\bin`, sem administrador, oferece a AWS CLI pelo `winget` e, com a sua confirmação, libera os scripts locais (`RemoteSigned`, só para o seu usuário) quando a política do PowerShell é `Restricted`.
+- Os navegadores são achados no Windows (Chrome, Brave, Edge, Chromium e Firefox) e o modo Visitante abre a janela sem depender do terminal.
+- O `role doctor` confere a integração com o PowerShell, a política de execução e o `assume.ps1`.
+- O CI roda a suíte no Windows (Python 3.11 e 3.14) e tem um job que faz o `role init` de verdade, instala o Granted real e testa o `assume` nos dois PowerShell.
+
+### Corrigido
+- Leitura e gravação de arquivos de texto sempre em UTF-8: no Windows o Python usa a página de código local, que estragaria os acentos do config da AWS e do preset. A saída redirecionada também passa a ser UTF-8, para os símbolos (✔ ✖ ›) não derrubarem o comando.
+
 ### Corrigido
 - O modo Visitante deixava um Chrome invisível vivo a cada `role console` no macOS: fechar a última janela não encerra o programa, e a instância ficava no mesmo ícone do Dock e com o mesmo ID do seu Chrome. Antes de abrir uma janela nova, o roleroster agora encerra (SIGTERM) as instâncias visitantes dele que ficaram sem janela. Só mexe em processo cujo comando leva a pasta `~/.config/roleroster/browser/visitante-*`, nunca no seu navegador, e não encerra nada se não conseguir listar as janelas ou os processos, se a instância tem menos de 60 s ou se ainda há uma janela de verdade. Fora do macOS o navegador já sai junto com a última janela, e nada é encerrado.
 - A pasta de dados de uma janela visitante só é apagada quando nenhum processo a usa. Uma pasta abandonada sai depois de 5 minutos parada, não mais depois de 2 dias, e uma janela ainda aberta nunca perde a pasta.

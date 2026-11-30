@@ -62,6 +62,7 @@ class PathsTest(TempDirTestCase):
     def test_without_local_app_data_it_falls_back_to_the_user_profile(self):
         env = {key: value for key, value in os.environ.items() if key != "LOCALAPPDATA"}
         with windows(), mock.patch.dict(os.environ, env, clear=True), mock.patch.object(paths.Path, "home", return_value=self.tmp):
+            os.environ.pop("LOCALAPPDATA", None)  # o conftest repoe o LOCALAPPDATA depois do clear
             self.assertEqual(paths.local_bin(), self.tmp / "AppData" / "Local" / "roleroster" / "bin")
 
     def test_it_is_dot_local_bin_everywhere_else(self):

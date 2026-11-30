@@ -2,12 +2,13 @@ import argparse
 import io
 import os
 import shutil
-import stat
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock  # noqa: E402
+
+from support import assert_mode  # noqa: E402
 
 from roleroster import (
     confluence,  # noqa: E402
@@ -176,7 +177,7 @@ class PruneExportedTest(unittest.TestCase):
             path.chmod(0o644)
             args = type("Args", (), {"credentials": str(path), "keep": "acme-dev-exported"})
             self.assertEqual(cmd_prune(args), 0)
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            assert_mode(self, path, 0o600)
             self.assertIn("[acme-dev-exported]", path.read_text())
             self.assertNotIn("[acme-prod-exported]", path.read_text())
             self.assertEqual(sorted(os.listdir(tmp)), ["credentials"])
@@ -396,7 +397,7 @@ class SessionTest(unittest.TestCase):
         self.assertEqual((session["profile"], session["renew"]), ("g4", "1"))
         self.assertEqual(int(session["expires"]), self.now + 3600)
         self.assertEqual(int(session["renew_until"]), self.now + 12 * 3600)
-        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        assert_mode(self, self.path, 0o600)
 
     def test_no_renew_flag_turns_renewal_off(self):
         self.save(self.iso(3600), no_renew=True)

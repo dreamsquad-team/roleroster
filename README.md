@@ -2,7 +2,7 @@
 
 Mantém os perfis de Switch Role do `~/.aws/config` sincronizados com as páginas do Confluence da empresa e usa o [Granted](https://docs.granted.dev) para o acesso. Em vez de copiar à mão o perfil de cada cliente, você roda `role sso`, escolhe a conta na busca e já está logado, com a credencial renovando sozinha por até 12 h.
 
-Versão 0.3 (alfa). Funciona em macOS e Linux, com zsh, bash 3.2 ou superior e fish 3.2 ou superior. O Windows ainda não.
+Funciona em macOS, Linux e Windows. No macOS e no Linux, com zsh, bash 3.2 ou superior ou fish 3.2 ou superior. No Windows, com o PowerShell (o Windows PowerShell 5.1 que já vem no sistema e o PowerShell 7).
 
 ## Em 30 segundos
 
@@ -13,13 +13,15 @@ role init                      # liga o shell e oferece instalar o Granted se fa
 role sso                       # primeira vez: configuração em passos, depois escolha o perfil
 ```
 
+No Windows são os mesmos comandos, num terminal do PowerShell. Veja a seção "No Windows" mais abaixo.
+
 O resto deste documento traz cada passo com as variações por sistema e por forma de instalação.
 
 ## O que você precisa
 
 | Item | Obrigatório | Observação |
 |---|---|---|
-| macOS ou Linux (x86_64 ou arm64) | sim | com zsh, bash ou fish. O Windows ainda não |
+| macOS, Linux ou Windows (x86_64 ou arm64) | sim | no macOS e no Linux com zsh, bash ou fish; no Windows com o PowerShell |
 | Python 3.11 ou superior | sim | o `uv` baixa o Python sozinho se faltar |
 | Granted 0.40 | sim | o `role init` instala, com a sua confirmação. Veja a seção Instalar o Granted |
 | Token de API do Atlassian | sim | o roleroster abre a página para gerar e guarda o token no cofre do sistema |
@@ -105,6 +107,7 @@ O roleroster escolhe o caminho pelo sistema.
 | macOS com Homebrew | `brew tap fwdcloudsec/granted` e `brew install fwdcloudsec/granted/granted` |
 | macOS sem Homebrew | baixa o binário da release 0.40.0 no GitHub e copia para `~/.local/bin` |
 | Linux (x86_64 ou arm64) | baixa o binário da release 0.40.0 no GitHub e copia para `~/.local/bin`, sem `sudo` |
+| Windows (x86_64 ou arm64) | baixa o zip da release 0.40.0 no GitHub e copia `granted.exe`, `assumego.exe` e `assume.ps1` para `%LOCALAPPDATA%\roleroster\bin`, sem administrador |
 
 No download, o roleroster confere o SHA-256 do arquivo contra o valor fixado dentro do pacote. Se o hash não bater, nada é instalado. Sem terminal para perguntar, ele não instala sozinho e mostra o que fazer.
 
@@ -150,12 +153,14 @@ O `--yes` sozinho não instala a AWS CLI, porque ela é opcional. Sem terminal p
 |---|---|
 | macOS com Homebrew | `brew install awscli` |
 | Linux (x86_64 ou arm64) | baixa o instalador oficial da versão 2.42.5, confere o SHA-256 fixado no pacote e roda o `aws/install` dele em `~/.local/aws-cli`, com o link em `~/.local/bin`, sem `sudo` |
+| Windows | `winget install -e --id Amazon.AWSCLI` (o Windows pede a permissão de administrador) |
 | macOS sem Homebrew | mostra o [guia da AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
 
 Instalação manual:
 
 ```sh
 brew install awscli          # macOS
+winget install -e --id Amazon.AWSCLI   # Windows
 ```
 
 No Linux, siga o [guia da AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
@@ -168,6 +173,7 @@ O fzf melhora a busca de perfis. Sem ele, a busca usa o seletor do Granted.
 brew install fzf             # macOS
 sudo apt install fzf         # Debian e Ubuntu
 sudo dnf install fzf         # Fedora
+winget install fzf           # Windows
 ```
 
 ## Ligar o shell e configurar
@@ -184,6 +190,8 @@ O `role init` grava um bloco de 3 linhas no arquivo de configuração do seu she
 | bash | `~/.bash_profile` | `~/.bashrc` |
 | fish | `~/.config/fish/config.fish` | `~/.config/fish/config.fish` |
 
+No Windows o shell é o PowerShell, e o bloco vai para o perfil de cada edição instalada (veja "No Windows").
+
 Use `--shell bash`, `--shell zsh` ou `--shell fish` para escolher, `--rc <arquivo>` para outro arquivo e `--dry-run` para só ver o bloco. O fish usa um script próprio, `roleroster.fish`, que faz o mesmo que o `roleroster.sh` do zsh e do bash. Abra um terminal novo (ou rode `source ~/.zshrc`, `source ~/.config/fish/config.fish` no fish) e execute:
 
 ```sh
@@ -193,6 +201,27 @@ role sso
 Na primeira vez o roleroster conduz a configuração em 5 passos e leva cerca de 2 minutos: onde gravar os perfis, acesso SSO, navegador, Confluence e squads. Ele só pergunta o que não dá para adivinhar. Os arquivos da AWS ficam isolados (`config_roleroster` e `credentials_roleroster`) a menos que você escolha outros. Para mudar valores que usam o padrão, rode `role setup --advanced`.
 
 Os comandos `sso`, `console` e `assume` mudam o terminal atual, por isso vivem numa função de shell. Eles só existem depois do `role init` e de um terminal novo.
+
+## No Windows
+
+O roleroster funciona no **PowerShell**: o Windows PowerShell 5.1, que já vem no sistema, e o PowerShell 7 (`pwsh`). O `cmd.exe` e o Git Bash não são suportados.
+
+```powershell
+pipx install roleroster        # ou: uv tool install roleroster
+role init                      # instala o Granted, liga o PowerShell e libera os scripts locais
+# abra um terminal novo do PowerShell
+role sso
+```
+
+O que o `role init` faz no Windows:
+
+- Baixa o Granted 0.40.0 (conferindo o SHA-256) para `%LOCALAPPDATA%\roleroster\bin`, sem administrador. O script do roleroster põe essa pasta no `PATH` de cada terminal.
+- Grava o bloco de 3 linhas no perfil `CurrentUserAllHosts` de cada PowerShell instalado (`Documents\WindowsPowerShell\profile.ps1` e `Documents\PowerShell\profile.ps1`, ou onde o OneDrive redirecionou os Documentos). Assim o terminal do Windows, o do VS Code e o ISE carregam o `role`.
+- Se o Windows PowerShell estiver com a política `Restricted` (o padrão do Windows 10 e 11), ele **pergunta** e roda `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`: só para o seu usuário, e continua exigindo assinatura nos scripts baixados. Sem isso o perfil não carrega. Se uma regra da sua organização controla a política, peça ao TI para liberar scripts locais.
+
+Os arquivos ficam em `%APPDATA%\roleroster` (o `.env`, o preset e o estado). Os arquivos da AWS ficam em `~\.aws\config_roleroster` e `credentials_roleroster`, como nos outros sistemas, e o token do Confluence vai para o Credential Manager do Windows.
+
+O `role console` com o modo Visitante abre uma janela do Chrome, Brave, Edge ou Chromium com os dados num diretório temporário. O Windows fecha o navegador junto com a última janela, então não sobra processo. O `role doctor` confere tudo, inclusive a política de execução.
 
 ## Preset da sua empresa
 
@@ -269,13 +298,17 @@ Atualize o pacote pelo mesmo gerenciador que instalou (`uv tool upgrade rolerost
 1. Tire o roleroster do shell: `role init --uninstall`. O `.env` e o estado ficam.
 2. Desinstale o pacote: `uv tool uninstall roleroster`, `pipx uninstall roleroster` ou apague o ambiente virtual.
 3. Apague os arquivos, se quiser começar do zero: `rm -rf ~/.config/roleroster ~/.aws/config_roleroster ~/.aws/credentials_roleroster`.
+
+   No Windows, no PowerShell: `Remove-Item -Recurse -Force $env:APPDATA\roleroster, ~\.aws\config_roleroster, ~\.aws\credentials_roleroster`.
 4. Apague o token do cofre.
 
    macOS: `security delete-generic-password -s roleroster -a confluence-token`
 
    Linux: `secret-tool clear service roleroster username confluence-token`
 
-O roleroster não remove o Granted nem a AWS CLI. Para o Granted instalado por ele em `~/.local/bin`, apague `granted`, `assume`, `assume.fish` e `assumego` dessa pasta. Para a AWS CLI instalada por ele no Linux, apague `~/.local/aws-cli` e os links `aws` e `aws_completer` em `~/.local/bin`. Com Homebrew, `brew uninstall granted awscli`.
+   Windows: `python -c "import keyring; keyring.delete_password('roleroster', 'confluence-token')"`
+
+O roleroster não remove o Granted nem a AWS CLI. Para o Granted instalado por ele em `~/.local/bin`, apague `granted`, `assume`, `assume.fish` e `assumego` dessa pasta. Para a AWS CLI instalada por ele no Linux, apague `~/.local/aws-cli` e os links `aws` e `aws_completer` em `~/.local/bin`. Com Homebrew, `brew uninstall granted awscli`. No Windows, apague `%LOCALAPPDATA%\roleroster\bin` (o Granted) e, se instalou pelo `winget`, rode `winget uninstall Amazon.AWSCLI`.
 
 ## Problemas comuns
 
