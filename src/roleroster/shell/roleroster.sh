@@ -13,15 +13,20 @@
 #   role console [termos] [flags]  sync dos perfis, escolha com busca e abre o console
 #   role sso -                     volta ao perfil usado antes do ultimo (tambem no console)
 #   role assume ...                o assume do Granted, no terminal atual
-#   -R, --refresh      busca no Confluence agora, sem o cache (role cache escolhe o tempo)
-#   -i, --inactives    inclui os projetos inativos (por padrao ficam de fora)
-#   -n, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
+#   -h, --help         a ajuda do comando (role assume -h: a do Granted)
+#   -R, --refresh      busca no Confluence agora, sem o cache (role cache-time escolhe o tempo)
+#   -I, --inactives    inclui os projetos inativos (por padrao ficam de fora)
+#   -N, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
 #   -U, --unset        (sso) limpa o terminal, o perfil compartilhado e as credenciais
 #   -S, --squads       escolhe de quais squads listar os perfis
 #   -B, --setup        (sso) refaz o trecho inicial do config (sso-session e perfil base)
 #   -T, --status       (sso) ate quando a credencial vale
 #   role <qualquer outro>          vai para o `roleroster` (sync, squads, status, init...) e,
 #                                  se nao for dele, para o Granted
+#
+# As abreviacoes do roleroster sao maiusculas: as minusculas (-r regiao, -s servico, -t terminal, -u URL...)
+# sao do assume do Granted, que recebe tudo o que nao e do roleroster. O -i e o -n das versoes ate a 1.3
+# continuam valendo, sem aparecer na ajuda.
 #
 # Na primeira vez o sync pergunta o que faltar (arquivos da AWS, trecho inicial, Confluence).
 # O Tab completa os comandos, as flags e os nomes dos perfis (no zsh, quando o compinit esta ligado).
@@ -141,7 +146,7 @@ _aws_is_passthrough() {
   local arg
   for arg in "$@"; do
     case $arg in
-      --unset|--un|--help|-h|--version|-v) return 0 ;;
+      --unset|--un|--version|-v) return 0 ;;
     esac
   done
   return 1
@@ -171,7 +176,7 @@ _aws_sync() {
   [ "$rc" -ne 130 ]
 }
 
-# Formas curtas das nossas flags, escolhidas para nao colidir com as do assume.
+# Formas curtas das nossas flags: maiusculas, porque as minusculas sao do assume (o -n e da 1.3, sem colisao).
 # Deixa a forma longa em _AWS_ARGV.
 _aws_expand_short() {
   _AWS_ARGV=()
@@ -182,7 +187,8 @@ _aws_expand_short() {
       -B) _AWS_ARGV+=(--setup) ;;
       -T) _AWS_ARGV+=(--status) ;;
       -U) _AWS_ARGV+=(--unset) ;;
-      -n) _AWS_ARGV+=(--no-renew) ;;
+      -N|-n) _AWS_ARGV+=(--no-renew) ;;
+      -I) _AWS_ARGV+=(--inactives) ;;
       -R) _AWS_ARGV+=(--refresh) ;;
       *) _AWS_ARGV+=("$arg") ;;
     esac
@@ -256,9 +262,18 @@ _aws_assume_and_share() {
   export AWS_PROFILE="$exported"
 }
 
+# -h, --help ou -help: a ajuda do roleroster para o comando (sso ou console), nao a do assume.
+_aws_wants_help() {
+  _aws_has_arg -h "$@" || _aws_has_arg --help "$@" || _aws_has_arg -help "$@"
+}
+
 _role_sso() {
   _aws_expand_short "$@"
   set -- "${_AWS_ARGV[@]}"
+  if _aws_wants_help "$@"; then
+    _aws_profiles help sso
+    return
+  fi
   if _aws_has_arg --squads "$@"; then
     _aws_profiles squads
     return
@@ -322,6 +337,10 @@ _role_console_guest() {
 _role_console() {
   _aws_expand_short "$@"
   set -- "${_AWS_ARGV[@]}"
+  if _aws_wants_help "$@"; then
+    _aws_profiles help console
+    return
+  fi
   if _aws_has_arg --squads "$@"; then
     _aws_profiles squads
     return
@@ -376,7 +395,7 @@ _role_profile_names() {
 _role_completions() {
   local position=$1 command=$2 current=$3
   if [ "$position" -le 1 ]; then
-    printf '%s\n' sso console assume sync cache squads setup status browser notices token doctor preset init granted
+    printf '%s\n' sso console assume sync cache-time squads setup status browser notices token doctor preset init granted
     return 0
   fi
   case $command in
@@ -388,7 +407,7 @@ _role_completions() {
         *) _role_profile_names ;;
       esac ;;
     assume) _role_profile_names ;;
-    cache) [ "$position" -eq 2 ] && printf '%s\n' sempre 10m 30m 1h 12h 24h ;;
+    cache-time) [ "$position" -eq 2 ] && printf '%s\n' sempre 10m 30m 1h 12h 24h ;;
     notices) [ "$position" -eq 2 ] && printf '%s\n' on off ;;
   esac
   return 0

@@ -230,7 +230,7 @@ class SyncWiringTest(unittest.TestCase):
         profiles.sync.write_config.assert_called_once()
         self.assertEqual(profiles.sync.plan_sync.call_args.args[2], ["11", "22"])
         self.assertIn("2 perfis · 2 squads", self.warnings[0])
-        self.assertIn("40 inativos fora (-i)", self.warnings[0])
+        self.assertIn("40 inativos fora (-I)", self.warnings[0])
 
     def test_the_summary_shows_the_change_counts_only_when_something_changed(self):
         changed = FakePlan()
@@ -621,10 +621,31 @@ class SyncCacheTest(StateCase):
         self.assertIn("Sync ignorado, não consegui gravar o config: Permission denied", self.warnings[0])
 
 
+class ParserTest(unittest.TestCase):
+    """As abreviacoes do roleroster sao maiusculas; o -i da 1.3 continua valendo, sem aparecer na ajuda."""
+
+    def test_inactives_takes_the_uppercase_the_long_and_the_old_lowercase(self):
+        for flag in ("-I", "--inactives", "-i"):
+            self.assertTrue(profiles.build_parser().parse_args(["sync", flag]).inactives, flag)
+        self.assertFalse(profiles.build_parser().parse_args(["sync"]).inactives)
+
+    def test_cache_time_takes_an_optional_duration(self):
+        self.assertEqual(profiles.build_parser().parse_args(["cache-time", "1h"]).value, "1h")
+        self.assertIsNone(profiles.build_parser().parse_args(["cache-time"]).value)
+
+    def test_an_error_has_the_role_prefix_and_the_usage(self):
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err), self.assertRaises(SystemExit) as raised:
+            profiles.build_parser().parse_args(["sync", "--nao-existe"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("uso: role sync", err.getvalue())
+        self.assertIn("role sync: erro:", err.getvalue())
+
+
 class CacheCommandTest(StateCase):
     def run_cache(self, value=None, interactive=False):
         console = FakeConsole(interactive=interactive)
-        return profiles.cmd_cache(argparse.Namespace(value=value), console), console
+        return profiles.cmd_cache_time(argparse.Namespace(value=value), console), console
 
     def test_a_value_is_saved_in_its_canonical_form(self):
         code, _ = self.run_cache("60 min")
@@ -794,7 +815,7 @@ class PickTest(StateCase):
         with mock.patch.object(profiles, "cmd_sync") as fetched:
             self.assertEqual(self.pick("nao-existe")[0], 1)
         fetched.assert_not_called()
-        self.assertIn("Nenhum perfil encontrado para: nao-existe (projetos inativos só aparecem com -i)", self.warnings[0])
+        self.assertIn("Nenhum perfil encontrado para: nao-existe (projetos inativos só aparecem com -I)", self.warnings[0])
 
 
 if __name__ == "__main__":

@@ -79,7 +79,7 @@ class SyncEndToEndTest(SyncCase):
         summary = self.warnings[0]
         self.assertIn("4 perfis · 2 squads", summary)
         self.assertIn("+4 -0 ~0", summary)
-        self.assertIn("1 inativos fora (-i)", summary)
+        self.assertIn("1 inativos fora (-I)", summary)
 
     def test_a_second_sync_changes_nothing(self):
         self.sync()

@@ -9,15 +9,18 @@ import os
 import subprocess
 import sys
 
-from . import __version__, granted, helptext, init, paths, profiles
+from . import __version__, doctor, granted, helptext, init, paths, profiles, synccache
 
-PROFILE_COMMANDS = ("sync", "squads", "setup", "status", "browser", "notices", "token", "doctor", "preset", "cache")
+PROFILE_COMMANDS = ("sync", "squads", "setup", "status", "browser", "notices", "token", "doctor", "preset", "cache-time")
 INTERNAL_COMMANDS = ("session-save", "pick", "prune-exported", "open-console")  # chamados pelo script de shell
 SHELL_COMMANDS = ("sso", "console", "assume")
 # Comandos do Granted 0.40 (granted --help). O que estiver aqui vai direto para ele, sem sugestao de nome.
 GRANTED_COMMANDS = ("browser", "settings", "completion", "token", "sso-tokens", "uninstall", "sso", "credentials",
                     "credential-process", "registry", "console", "cache", "doctor", "help", "h")
-GRANTED_CACHE_SUBCOMMANDS = ("list", "clear", "help", "h")  # `role cache list` continua sendo o `granted cache list`
+# Todas as grafias de ajuda e de versao sao do roleroster. O Granted (Go) aceita -help e -version com um traco so,
+# e sem isto `role -help` e `role -v` mostrariam a ajuda e a versao dele. As do Granted: role granted -h / -v.
+HELP_ARGS = ("-h", "--help", "-help", "help", "h", "-?")
+VERSION_ARGS = ("-v", "-V", "--version", "-version", "version")
 EXIT_USAGE = 2
 GRANTED_INSTALL = "brew tap fwdcloudsec/granted && brew install fwdcloudsec/granted/granted"
 WINDOWS_GRANTED_INSTALL = "role init (ele baixa o Granted para o Windows)"
@@ -63,6 +66,26 @@ def suggestion(command):
     return found[0] if found else None
 
 
+def show_help(topic=None):
+    """A ajuda geral, a do sso e do console, ou a de um subcomando (`role help sync` e o mesmo que `role sync -h`)."""
+    if topic in PROFILE_COMMANDS:
+        return profiles.main([topic, "-h"])
+    if topic == "init":
+        return init.main(["-h"])
+    helptext.show(topic if topic in helptext.COMMANDS else None)
+    return 0
+
+
+def show_version():
+    """A versao do roleroster e, na linha de baixo, a do Granted (o que se pede num relato de problema)."""
+    print(f"roleroster {__version__}")
+    if not granted.executable():
+        print("Granted não instalado (role init instala)")
+    else:
+        print(f"Granted {doctor.granted_version() or '(versão não identificada)'}")
+    return 0
+
+
 def use_utf8():
     """No Windows a saida redirecionada usa a pagina de codigo local e quebra nos simbolos (✔ ✖ ›)."""
     for stream in (sys.stdout, sys.stderr):
@@ -75,9 +98,8 @@ def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if paths.is_windows():
         use_utf8()
-    if not args or args[0] in ("-h", "--help", "help"):
-        helptext.show()
-        return 0
+    if not args or args[0] in HELP_ARGS:
+        return show_help(args[1] if len(args) > 1 else None)
     command, rest = args[0], args[1:]
     try:
         refreshed = init.refresh_script()
@@ -86,15 +108,16 @@ def main(argv=None):
         print(f"role: não consegui atualizar o script de shell ({error.strerror or error}); rode role init.", file=sys.stderr)
     if refreshed and not (command == "init" and os.environ.get(init.LOADED_VAR)):
         print("role: script de shell atualizado; abra um terminal novo para usar a versão nova.", file=sys.stderr)
-    if command in ("-V", "--version", "version"):
-        print(f"roleroster {__version__}")
-        return 0
-    if command == "cache" and rest and rest[0] in GRANTED_CACHE_SUBCOMMANDS:
-        return run_granted(args)
+    if command in VERSION_ARGS:
+        return show_version()
+    if command == "cache" and rest and synccache.parse_duration(rest[0]) is not None:
+        return profiles.main(["cache-time", *rest])  # `role cache 1h` da 1.3.0; sem duracao, o cache e o do Granted
     if command in PROFILE_COMMANDS + INTERNAL_COMMANDS:
         return profiles.main(args)
     if command == "init":
         return init.main(rest)
+    if command in helptext.COMMANDS and any(arg in helptext.HELP_FLAGS for arg in rest):
+        return show_help(command)  # a ajuda do role sso e do role console nao precisa do shell
     if command in SHELL_COMMANDS:
         return needs_shell(command)
     if command == "granted":

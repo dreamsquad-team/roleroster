@@ -24,8 +24,8 @@ class HelpTest(unittest.TestCase):
                 self.assertIn(word, out)
 
     def test_every_documented_command_is_one_the_cli_really_handles(self):
-        handled = set(cli.PROFILE_COMMANDS) | set(cli.SHELL_COMMANDS) | {"init", "granted", "-h", "-V", "<outro"}
-        short_options = {"-i", "-S", "-n", "-U", "-B", "-T", "-R"}
+        handled = set(cli.PROFILE_COMMANDS) | set(cli.SHELL_COMMANDS) | {"init", "granted", "-h", "-v", "<outro"}
+        short_options = {"-I", "-S", "-N", "-U", "-B", "-T", "-R"}
         self.assertLessEqual(helptext.command_names() - short_options, handled)
 
     def test_the_plain_help_is_aligned_in_two_columns(self):
@@ -49,19 +49,85 @@ class HelpTest(unittest.TestCase):
                 self.assertIn(name, text)
         self.assertEqual(sum(l.endswith("─") for l in text.splitlines()), len(helptext.SECTIONS))
 
+    def test_the_help_of_sso_and_console_lists_every_option_and_points_to_granted(self):
+        from rich.console import Console
+
+        for name, (_, _, sections, _footer) in helptext.COMMANDS.items():
+            plain = helptext.render_command_plain(name)
+            buffer = io.StringIO()
+            helptext.render_command_rich(Console(file=buffer, width=76, highlight=False, color_system=None), name)
+            for text in (plain, buffer.getvalue()):
+                for _, _, rows in sections:
+                    for option, _ in rows:
+                        self.assertIn(option, text)
+                self.assertIn("role assume -h", text)
+        self.assertNotIn("--no-renew", helptext.render_command_plain("console"))  # so o sso renova
+
+    def test_the_short_options_of_sso_and_console_are_all_uppercase(self):
+        """As minusculas sao do assume do Granted (-r regiao, -s servico...): a ajuda nao lista nenhuma."""
+        rows = helptext.SHARED_OPTIONS + helptext.SSO_OPTIONS
+        shorts = [name.split(",")[0] for name, _ in rows]
+        self.assertTrue(all(len(short) == 2 and short[1].isupper() for short in shorts), shorts)
+
     def test_internal_commands_stay_out_of_the_help(self):
         _, out, _ = run("-h")
         for word in ("session-save", "prune-exported", "pick"):
             self.assertNotIn(word, out)
 
+    def version(self, *args, executable="/bin/granted", granted_version="0.40.0"):
+        with mock.patch.object(cli.granted, "executable", return_value=executable), \
+                mock.patch.object(cli.doctor, "granted_version", return_value=granted_version):
+            return run(*args)
+
     def test_version(self):
-        code, out, _ = run("--version")
-        self.assertEqual((code, out.strip()), (0, f"roleroster {cli.__version__}"))
+        code, out, _ = self.version("--version")
+        self.assertEqual((code, out.splitlines()), (0, [f"roleroster {cli.__version__}", "Granted 0.40.0"]))
+
+    def test_every_spelling_of_help_and_version_is_ours_not_granted(self):
+        """O Granted (Go) aceita -help e -version com um traco so: sem isto o role -help mostraria a ajuda dele."""
+        with mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            for args in (("-h",), ("--help",), ("-help",), ("help",), ("h",), ("-?",)):
+                code, out, _ = run(*args)
+                self.assertEqual(code, 0, args)
+                self.assertIn(f"roleroster {cli.__version__}", out, args)
+            for args in (("-v",), ("-V",), ("--version",), ("-version",), ("version",)):
+                self.assertTrue(self.version(*args)[1].startswith(f"roleroster {cli.__version__}"), args)
+        granted.assert_not_called()
+
+    def test_the_version_says_when_granted_is_missing_or_unknown(self):
+        self.assertIn("Granted não instalado (role init instala)", self.version("-v", executable=None)[1])
+        self.assertIn("Granted (versão não identificada)", self.version("-v", granted_version="")[1])
+
+    def test_sso_and_console_help_need_no_shell_and_are_ours(self):
+        for args, wanted in ((("sso", "-h"), "role sso [termos]"), (("console", "--help"), "role console [termos]"),
+                             (("sso", "acme", "-help"), "role sso [termos]"), (("help", "console"), "role console [termos]")):
+            code, out, _ = run(*args)
+            self.assertEqual(code, 0, args)
+            self.assertIn(wanted, out, args)
+            self.assertIn("role assume -h", out, args)
+
+    def test_assume_help_is_the_granted_one_so_it_still_needs_the_shell(self):
+        self.assertEqual(run("assume", "-h")[0], cli.EXIT_USAGE)
+
+    def test_help_for_a_subcommand_is_in_portuguese_and_hides_the_internal_flags(self):
+        for args in (("help", "sync"), ("sync", "-help"), ("sync", "--help")):
+            with self.assertRaises(SystemExit) as raised:
+                run(*args)
+            self.assertEqual(raised.exception.code, 0)
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["sync", "-h"])
+        text = out.getvalue()
+        self.assertIn("uso: role sync", text)
+        self.assertIn("-I, --inactives", text)
+        self.assertIn("mostra esta ajuda", text)
+        for hidden in ("--cached", "-i,", "usage:", "show this help"):
+            self.assertNotIn(hidden, text)
 
     def test_a_shell_folder_that_cannot_be_written_does_not_break_the_command(self):
         with mock.patch.object(cli.init, "refresh_script", side_effect=PermissionError(1, "Operation not permitted")):
-            code, out, err = run("--version")
-        self.assertEqual((code, out.strip()), (0, f"roleroster {cli.__version__}"))
+            code, out, err = self.version("--version")
+        self.assertEqual((code, out.splitlines()[0]), (0, f"roleroster {cli.__version__}"))
         self.assertIn("não consegui atualizar o script de shell (Operation not permitted)", err)
 
 
@@ -109,13 +175,19 @@ class DispatchTest(unittest.TestCase):
             run("xyzabc")
         self.assertEqual([c.args[0][0] for c in granted.call_args_list], ["sso-tokens", "registry", "xyzabc"])
 
-    def test_role_cache_is_ours_but_its_granted_subcommands_still_go_to_granted(self):
+    def test_cache_time_is_ours_and_cache_is_the_granted_one(self):
         with mock.patch.object(cli.profiles, "main", return_value=0) as main, \
                 mock.patch.object(cli, "run_granted", return_value=0) as granted:
-            run("cache", "30m")
+            run("cache-time", "30m")
+            run("cache")
             run("cache", "clear")
-        main.assert_called_once_with(["cache", "30m"])
-        granted.assert_called_once_with(["cache", "clear"])
+        main.assert_called_once_with(["cache-time", "30m"])
+        self.assertEqual([c.args[0] for c in granted.call_args_list], [["cache"], ["cache", "clear"]])
+
+    def test_role_cache_with_a_duration_from_version_1_3_still_works(self):
+        with mock.patch.object(cli.profiles, "main", return_value=0) as main:
+            run("cache", "1h")
+        main.assert_called_once_with(["cache-time", "1h"])
 
 
 class RunGrantedTest(unittest.TestCase):

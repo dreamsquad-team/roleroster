@@ -4,6 +4,15 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+### Alterado
+- As abreviações do roleroster no `role sso`, no `role console` e no `role sync` são todas maiúsculas: `-I` (inclui os inativos) e `-N` (não renova) se juntam a `-R`, `-S`, `-U`, `-B` e `-T`. As minúsculas ficam para o `assume` do Granted, que recebe tudo o que não é do roleroster (`-r` região, `-s` serviço, `-t` terminal, `-u` URL). O `-i` e o `-n` continuam valendo até a 2.0, sem aparecer na ajuda.
+- `role cache` virou `role cache-time`, e o `role cache` volta a ser só o do Granted. O `role cache <duração>` da 1.3.0 continua funcionando até a 2.0.
+- A ajuda dos subcomandos (`role sync -h`, `role init -h` e os outros) está em português, com `uso: role sync`, e sem as flags internas. Um argumento desconhecido é apontado pelo subcomando (`role sync: erro: ...`).
+
+### Corrigido
+- `role -help`, `role -version` e `role -v` mostravam a ajuda ou a versão do Granted, porque ele aceita essas flags com um traço só. Agora todas as grafias (`-h`, `--help`, `-help`, `help`, `-v`, `-V`, `--version`, `-version` e `version`) são do roleroster, e a versão traz a do Granted na linha de baixo. As do Granted sozinhas: `role granted -h` e `role granted -v`.
+- `role sso -h` e `role console -h` mostravam a ajuda do `assume` do Granted, sem as opções do roleroster. Agora mostram as do roleroster e apontam `role assume -h` para as do Granted, inclusive fora da função de shell. Com `-help`, o `role sso` ainda fazia o sync e abria o seletor antes de mostrar a ajuda.
+
 ## [1.3.0] - 2026-12-01
 
 ### Adicionado

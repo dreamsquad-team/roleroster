@@ -9,7 +9,6 @@ Shells: zsh, bash, fish e PowerShell (Windows PowerShell 5.1 e PowerShell 7, no 
 O PowerShell usa o perfil `CurrentUserAllHosts` de cada edicao instalada, entao o terminal do Windows, o do
 VS Code e o ISE carregam o mesmo script.
 """
-import argparse
 import os
 import shutil
 import subprocess
@@ -18,7 +17,7 @@ import tempfile
 from importlib import resources
 from pathlib import Path
 
-from . import awscli_install, granted_install, paths, preset, ui
+from . import awscli_install, granted_install, helptext, paths, preset, ui
 from .granted_install import tilde
 
 BEGIN = "# >>> roleroster (gerado por `role init`, nao edite) >>>"
@@ -288,14 +287,16 @@ def offer_execution_policy(console, assume_yes=False):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="role init", description=__doc__.strip().splitlines()[0])
-    parser.add_argument("-s", "--shell", choices=SHELLS, help="zsh, bash, fish ou powershell (padrão: o shell atual, $SHELL)")
+    parser = helptext.ArgumentParser(prog="role init", description="Liga o roleroster no shell (e desliga com --uninstall).")
+    parser.add_argument("-s", "--shell", choices=SHELLS, metavar="shell",
+                        help="zsh, bash, fish ou powershell (padrão: o shell atual, $SHELL)")
     parser.add_argument(
-        "-r", "--rc",
+        "-r", "--rc", metavar="arquivo",
         help="arquivo de configuração do shell (padrão: ~/.zshrc, ~/.bash_profile no macOS, ~/.bashrc no Linux "
              "ou o perfil do PowerShell)",
     )
-    parser.add_argument("-p", "--preset", help="instala antes o preset da empresa (caminho, URL https ou repo.git#arquivo)")
+    parser.add_argument("-p", "--preset", metavar="origem",
+                        help="instala antes o preset da empresa (caminho, URL https ou repo.git#arquivo)")
     parser.add_argument(
         "-y", "--yes", action="store_true", help="aceita as confirmações sem perguntar (preset e instalação do Granted)"
     )
