@@ -229,7 +229,7 @@ class SsoFlagsTest(PowerShellTestCase):
 
 class ShortFlagsTest(PowerShellTestCase):
     def test_each_short_flag_does_the_same_as_its_long_form(self):
-        for short, long in (("-n", "--no-renew"), ("-i", "--inactives")):
+        for short, long in (("-N", "--no-renew"), ("-I", "--inactives"), ("-n", "--no-renew"), ("-i", "--inactives")):
             self.log.unlink(missing_ok=True)
             self.ps(f"role sso {short} perfil")
             short_calls = self.assume_calls()
@@ -253,6 +253,22 @@ class ShortFlagsTest(PowerShellTestCase):
         text = self.messages("role sso -S; role sso -B; role console -S")
         self.assertEqual(self.assume_calls(), [])
         self.assertEqual(text.count("terminal"), 3)
+
+
+class CommandHelpTest(PowerShellTestCase):
+    """role sso -h e role console -h mostram a ajuda do roleroster, sem sync e sem assume; role assume -h e a do Granted."""
+
+    def test_every_spelling_of_help_shows_ours_and_touches_nothing(self):
+        for command, flag in (("sso", "-h"), ("sso", "--help"), ("sso", "-help"), ("console", "-h"), ("console", "--help")):
+            text = self.messages(f"role {command} acme {flag}")
+            self.assertIn(f"role {command} [termos]", text, (command, flag))
+            self.assertIn("role assume -h", text, (command, flag))
+        self.assertEqual(self.assume_calls(), [])
+        self.assertFalse((self.state / "sync.json").exists())  # nem chegou ao sync
+
+    def test_assume_help_is_the_granted_one(self):
+        self.ps("role assume -h")
+        self.assertEqual(self.assume_calls(), ["assume -h"])
 
 
 class CacheAndPreviousTest(PowerShellTestCase):

@@ -260,6 +260,22 @@ class CacheAndPreviousTest(ShellTestCase):
         self.assertIn("Ainda não há um perfil anterior", err)
 
 
+class CommandHelpTest(ShellTestCase):
+    """role sso -h e role console -h mostram a ajuda do roleroster, sem sync e sem assume; role assume -h e a do Granted."""
+
+    def test_every_spelling_of_help_shows_ours_and_touches_nothing(self):
+        for command, flag in (("sso", "-h"), ("sso", "--help"), ("sso", "-help"), ("console", "-h"), ("console", "--help")):
+            out, _ = self.sh(f"role {command} acme {flag}")
+            self.assertIn(f"role {command} [termos]", out, (command, flag))
+            self.assertIn("role assume -h", out, (command, flag))
+        self.assertEqual(self.assume_calls(), [])
+        self.assertFalse((self.state / "sync.json").exists())  # nem chegou ao sync
+
+    def test_assume_help_is_the_granted_one(self):
+        self.sh("role assume -h")
+        self.assertEqual(self.assume_calls(), ["assume -h"])
+
+
 class CompletionTest(ShellTestCase):
     """O Tab do role: comandos, flags e os nomes dos perfis do config."""
 
@@ -277,13 +293,13 @@ class CompletionTest(ShellTestCase):
             self.skipTest("o complete -F e do bash")
         script = ('complete -p role; COMP_WORDS=(role sso pe); COMP_CWORD=2; _role_complete; echo "A=${COMPREPLY[*]}"; '
                   'COMP_WORDS=(role console --re); COMP_CWORD=2; _role_complete; echo "B=${COMPREPLY[*]}"; '
-                  'COMP_WORDS=(role ca); COMP_CWORD=1; _role_complete; echo "C=${COMPREPLY[*]}"; '
-                  'COMP_WORDS=(role cache 1); COMP_CWORD=2; _role_complete; echo "D=${COMPREPLY[*]}"')
+                  'COMP_WORDS=(role cache-t); COMP_CWORD=1; _role_complete; echo "C=${COMPREPLY[*]}"; '
+                  'COMP_WORDS=(role cache-time 1); COMP_CWORD=2; _role_complete; echo "D=${COMPREPLY[*]}"')
         out, _ = self.sh(script)
         self.assertIn("complete -F _role_complete role", out)
         self.assertIn("A=perfil", out)
         self.assertIn("B=--refresh", out)
-        self.assertIn("C=cache", out)
+        self.assertIn("C=cache-time", out)
         self.assertIn("D=10m 1h 12h", out)
 
     def test_zsh_registers_the_completion_when_compinit_is_on(self):
@@ -297,8 +313,8 @@ class CompletionTest(ShellTestCase):
     def test_fish_offers_the_subcommands_and_the_profiles(self):
         if not self.is_fish:
             self.skipTest("o complete do fish")
-        out, _ = self.sh("complete -C 'role ca'; complete -C 'role sso '")
-        self.assertIn("cache", out)
+        out, _ = self.sh("complete -C 'role cache-t'; complete -C 'role sso '")
+        self.assertIn("cache-time", out)
         self.assertIn("perfil", out)
 
 
@@ -384,7 +400,7 @@ class PortabilityTest(ShellTestCase):
 
 class ShortFlagsTest(ShellTestCase):
     def test_each_short_flag_does_the_same_as_its_long_form(self):
-        for short, long in (("-n", "--no-renew"), ("-i", "--inactives")):
+        for short, long in (("-N", "--no-renew"), ("-I", "--inactives"), ("-n", "--no-renew"), ("-i", "--inactives")):
             self.log.unlink(missing_ok=True)
             self.sh(f"role sso {short} perfil")
             short_calls = self.assume_calls()

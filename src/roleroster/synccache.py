@@ -7,7 +7,7 @@ Dois arquivos na pasta de estado (ver paths.py), os dois so com o que ja esta no
   pages.json  o que cada pagina tinha na ultima leitura, pela versao: o sync seguinte so baixa o corpo
               das paginas que mudaram
 
-O tempo do cache vem de ROLEROSTER_SYNC_CACHE (o onboarding pergunta; `role cache` muda) ou do preset:
+O tempo do cache vem de ROLEROSTER_SYNC_CACHE (o onboarding pergunta; `role cache-time` muda) ou do preset:
 "sempre" (busca a cada uso, sem cache), "10m", "30m", "1h", "12h" ou "24h". Qualquer `<n>m` ou `<n>h` ate 24 h vale.
 
 A chave junta tudo o que muda o resultado (Confluence, squads, -i, perfil base, arquivo de config, preset e a

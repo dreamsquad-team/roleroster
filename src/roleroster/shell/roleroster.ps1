@@ -13,15 +13,20 @@
 #   role console [termos] [flags]  sync dos perfis, escolha com busca e abre o console
 #   role sso -                     volta ao perfil usado antes do ultimo (tambem no console)
 #   role assume ...                o assume do Granted, no terminal atual
-#   -R, --refresh      busca no Confluence agora, sem o cache (role cache escolhe o tempo)
-#   -i, --inactives    inclui os projetos inativos (por padrao ficam de fora)
-#   -n, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
+#   -h, --help         a ajuda do comando (role assume -h: a do Granted)
+#   -R, --refresh      busca no Confluence agora, sem o cache (role cache-time escolhe o tempo)
+#   -I, --inactives    inclui os projetos inativos (por padrao ficam de fora)
+#   -N, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
 #   -U, --unset        (sso) limpa o terminal, o perfil compartilhado e as credenciais
 #   -S, --squads       escolhe de quais squads listar os perfis
 #   -B, --setup        (sso) refaz o trecho inicial do config (sso-session e perfil base)
 #   -T, --status       (sso) ate quando a credencial vale
 #   role <qualquer outro>          vai para o `roleroster` (sync, squads, status, init...) e,
 #                                  se nao for dele, para o Granted
+#
+# As abreviacoes do roleroster sao maiusculas: as minusculas (-r regiao, -s servico, -t terminal, -u URL...)
+# sao do assume do Granted, que recebe tudo o que nao e do roleroster. O -i e o -n das versoes ate a 1.3
+# continuam valendo, sem aparecer na ajuda.
 #
 # O assume do Granted para PowerShell (assume.ps1) muda as variaveis de ambiente do processo, entao
 # basta chama-lo: nao precisa de dot-sourcing (o `exit` dele so encerra o proprio script).
@@ -151,7 +156,7 @@ _AwsLoadFiles
 function global:_AwsIsPassthrough {
     param([string[]]$Arguments)
     foreach ($argument in $Arguments) {
-        if ($argument -cin '--unset', '--un', '--help', '-h', '--version', '-v') { return $true }
+        if ($argument -cin '--unset', '--un', '--version', '-v') { return $true }
     }
     return $false
 }
@@ -184,7 +189,9 @@ function global:_AwsExpandShort {
             '-B' { $result += '--setup' }
             '-T' { $result += '--status' }
             '-U' { $result += '--unset' }
+            '-N' { $result += '--no-renew' }
             '-n' { $result += '--no-renew' }
+            '-I' { $result += '--inactives' }
             '-R' { $result += '--refresh' }
             default { $result += $argument }
         }
@@ -263,9 +270,16 @@ function global:_AwsAssumeAndShare {
     $global:_RoleOk = $true
 }
 
+# -h, --help ou -help: a ajuda do roleroster para o comando (sso ou console), nao a do assume.
+function global:_AwsWantsHelp {
+    param([string[]]$Arguments)
+    return ($Arguments -ccontains '-h' -or $Arguments -ccontains '--help' -or $Arguments -ccontains '-help')
+}
+
 function global:_RoleSso {
     param([string[]]$Arguments)
     $Arguments = @(_AwsExpandShort $Arguments)
+    if (_AwsWantsHelp $Arguments) { _AwsProfiles help sso; return }
     if ($Arguments -contains '--squads') { _AwsProfiles squads; return }
     if ($Arguments -contains '--setup') { _AwsProfiles setup; return }
     if ($Arguments -contains '--status') { _AwsProfiles status; return }
@@ -330,6 +344,7 @@ function global:_RoleConsoleGuest {
 function global:_RoleConsole {
     param([string[]]$Arguments)
     $Arguments = @(_AwsExpandShort $Arguments)
+    if (_AwsWantsHelp $Arguments) { _AwsProfiles help console; return }
     if ($Arguments -contains '--squads') { _AwsProfiles squads; return }
     if (_AwsIsPassthrough $Arguments) {
         if (-not (_AwsNeedGranted)) { $global:LASTEXITCODE = 1; return }

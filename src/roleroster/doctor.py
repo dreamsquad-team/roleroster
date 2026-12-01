@@ -240,7 +240,7 @@ def check_sync_cache():
     value = settings.get("sync_cache")
     seconds = synccache.parse_duration(value)
     if seconds is None:
-        hint = f"vale o padrão ({synccache.DEFAULT}); role cache escolhe outro"
+        hint = f"vale o padrão ({synccache.DEFAULT}); role cache-time escolhe outro"
         return Result(WARN, f"Tempo do cache do Confluence inválido: {value}", hint)
     how = f"a cada {synccache.describe(seconds)}" if seconds else "a cada uso (sem cache)"
     return Result(OK, f"Busca no Confluence {how}")

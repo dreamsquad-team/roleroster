@@ -249,12 +249,15 @@ role sso [termos]       sincroniza, escolhe o perfil com busca e assume (renova 
 role console [termos]   sincroniza, escolhe o perfil com busca e abre o console
 role sso -              volta ao perfil usado antes do último (também no console)
 role assume <perfil>    o assume do Granted, neste terminal
-role sync | cache | squads | setup | status | browser | token | notices | doctor | preset | init
+role sync | cache-time | squads | setup | status | browser | token | notices | doctor | preset | init
 role granted <comando>  qualquer comando do Granted; o que não for do roleroster também vai para ele
-role -h
+role -h                 esta ajuda; role sso -h e role console -h mostram as opções de cada um
+role -v                 a versão do roleroster e a do Granted
 ```
 
-`sso` e `console` aceitam `-R` (busca no Confluence agora, sem o cache) e `-i` (inclui projetos inativos). `sso` aceita ainda `--no-renew` e `--unset`.
+`sso` e `console` aceitam `-R` (busca no Confluence agora, sem o cache), `-I` (inclui projetos inativos) e `-S` (escolhe os squads). `sso` aceita ainda `-N` (não renova sozinho), `-U` (limpa o terminal e as credenciais), `-B` (refaz o trecho inicial do config) e `-T` (até quando a credencial vale). Todas também têm a forma longa, como `--refresh` e `--inactives`.
+
+As abreviações do roleroster são sempre maiúsculas. As minúsculas são do `assume` do Granted, que recebe tudo o que não é do roleroster: `role sso acme -r sa-east-1` escolhe a região e `role console acme -s ec2` abre o console do EC2. `role assume -h` lista as opções do Granted. O `-i` e o `-n` das versões até a 1.3 continuam valendo.
 
 Na busca, os perfis usados por último aparecem primeiro. `role sso -` alterna entre os dois últimos, como o `cd -`.
 
@@ -263,15 +266,15 @@ Na busca, os perfis usados por último aparecem primeiro. `role sso -` alterna e
 O `role sso` e o `role console` não buscam no Confluence a cada uso. Dentro do tempo escolhido, eles usam os perfis já gravados no config e o comando começa na hora, inclusive sem rede. Depois desse tempo, o sync baixa só as páginas que mudaram desde a última leitura.
 
 ```sh
-role cache            # mostra o tempo atual e deixa escolher outro
-role cache 1h         # sempre, 10m, 30m, 1h, 12h ou 24h (até 24 h)
+role cache-time       # mostra o tempo atual e deixa escolher outro
+role cache-time 1h    # sempre, 10m, 30m, 1h, 12h ou 24h (até 24 h)
 role sso -R           # busca agora, sem o cache (também no role console)
 role sync             # busca agora, sempre
 ```
 
-A primeira configuração pergunta o tempo, e o padrão é 12 h. `sempre` desliga o cache. Se a busca não encontra o perfil que você digitou e os perfis vieram do cache, o roleroster busca no Confluence e procura de novo, então um cliente novo aparece sem `-R`. Mudar os squads, o preset ou o perfil base, ou usar `-i`, também faz a busca seguinte ir ao Confluence. O `role status` mostra quando foi o último sync.
+A primeira configuração pergunta o tempo, e o padrão é 12 h. `sempre` desliga o cache. Se a busca não encontra o perfil que você digitou e os perfis vieram do cache, o roleroster busca no Confluence e procura de novo, então um cliente novo aparece sem `-R`. Mudar os squads, o preset ou o perfil base, ou usar `-I`, também faz a busca seguinte ir ao Confluence. O `role status` mostra quando foi o último sync.
 
-O `role cache list` e o `role cache clear` continuam sendo os do Granted (as credenciais guardadas por ele). Para eles, `role granted cache` também funciona.
+O `role cache` é o do Granted (as credenciais guardadas por ele, com `list` e `clear`).
 
 ### Token do Confluence
 

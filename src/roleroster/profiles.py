@@ -1,10 +1,10 @@
 """Comandos de terminal por tras do `role`: sync, squads, setup, status, sessao e busca de perfil.
 
-  roleroster sync [-i] [--cached] atualiza o ~/.aws/config com o Confluence (--cached: respeita o cache)
+  roleroster sync [-I] [--cached] atualiza o ~/.aws/config com o Confluence (--cached: respeita o cache)
   roleroster squads               escolhe de quais squads listar os perfis
   roleroster setup                preenche o trecho inicial do config (sso-session e perfil base)
   roleroster status               mostra ate quando a credencial vale, se renova sozinha e o ultimo sync
-  roleroster cache [duracao]      de quanto em quanto tempo o role sso busca no Confluence
+  roleroster cache-time [duracao] de quanto em quanto tempo o role sso busca no Confluence
   roleroster session-save P EXP   grava a sessao compartilhada (usado pelo sso e pela renovacao)
   roleroster pick [termos...]     escolhe um perfil (fzf, ou um seletor proprio) e imprime o nome
   roleroster prune-exported [P]   limpa os perfis *-exported do credentials, menos o P
@@ -19,7 +19,7 @@ O `role sso` e o `role console` chamam `sync --cached`: dentro do tempo do cache
 Confluence nao e chamado. O `role sync` explicito, e o `role sso -R`, sempre buscam.
 
 Projetos inativos (paginas dentro de uma pasta "Inativos ...") ficam fora por
-padrao; `sync -i` / `sync --inactives` os traz de volta.
+padrao; `sync -I` / `sync --inactives` os traz de volta.
 
 O `pick` poe primeiro os perfis usados por ultimo, e `pick -` devolve o anterior ao ultimo
 (o `role sso -`). Se nada combina com a busca e os perfis vieram do cache, ele busca no Confluence
@@ -46,6 +46,7 @@ from . import (
     doctor,
     granted,
     granted_install,
+    helptext,
     onboarding,
     paths,
     preset,
@@ -187,7 +188,7 @@ def cmd_sync(args, console=None):
     if plan.has_changes:
         summary += f" · +{plan.added} -{plan.removed} ~{plan.changed}"
     if plan.stats["inactive_skipped"]:
-        summary += f" · {plan.stats['inactive_skipped']} inativos fora (-i)"
+        summary += f" · {plan.stats['inactive_skipped']} inativos fora (-I)"
     warn(ui.ok_line(summary))
     for label, names in (
         ("nome inválido", selection.invalid),
@@ -306,10 +307,10 @@ def cache_status(now=None):
         how += ", pelo preset"
     last = synccache.last_fetch()
     when = "nenhum sync ainda" if last is None else f"último sync há {humanize((now or time.time()) - last)}"
-    return f"Perfis: {when}; o role sso busca no Confluence {how} (role cache muda)"
+    return f"Perfis: {when}; o role sso busca no Confluence {how} (role cache-time muda)"
 
 
-def cmd_cache(args, console=None):
+def cmd_cache_time(args, console=None):
     """Mostra ou muda de quanto em quanto tempo o `role sso` e o `role console` buscam no Confluence."""
     console = console or ui.make_console()
     if args.value:
@@ -415,7 +416,7 @@ def describe_session(session, now):
         return text + "; renovação automática desligada"
     if renew_until <= now:
         return text + "; a janela de renovação automática terminou (rode role sso)"
-    return text + f"; renova sozinha até {clock(renew_until)} (role sso -n desliga)"
+    return text + f"; renova sozinha até {clock(renew_until)} (role sso -N desliga)"
 
 
 def cmd_session_save(args):
@@ -672,7 +673,7 @@ def cmd_pick(args):
             record_recent(names[0])
         emit(args, names)
     elif code == EXIT_NOT_FOUND:
-        hint = "" if args.inactives else " (projetos inativos só aparecem com -i)"
+        hint = "" if args.inactives else " (projetos inativos só aparecem com -I)"
         warn(ui.note_line(f"Nenhum perfil encontrado para: {' '.join(args.terms)}{hint}"))
     return code
 
@@ -721,50 +722,55 @@ def cmd_prune(args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="roleroster", description=__doc__.splitlines()[0])
+    parser = helptext.ArgumentParser(prog="role", description=__doc__.splitlines()[0])
     parser.add_argument("--aws-config", help="padrão: AWS_CONFIG_FILE ou ~/.aws/config")
     commands = parser.add_subparsers(dest="command", required=True)
+    parser.usage = "role <comando> [opções]"  # depois do add_subparsers: o nome dos subcomandos ("role sync") vem do prog
 
-    inactives_help = "inclui os projetos inativos (por padrao ficam de fora)"
-    sync_parser = commands.add_parser("sync")
-    sync_parser.add_argument("-i", "--inactives", action="store_true", help=inactives_help)
-    sync_parser.add_argument("--cached", action="store_true",
-                             help="dentro do tempo do cache não busca (o role sso e o role console passam isto)")
+    def command(name, description=None):
+        return commands.add_parser(name, description=description)
+
+    sync_parser = command("sync", "Atualiza o config da AWS com os perfis das páginas do Confluence.")
+    sync_parser.add_argument("-I", "--inactives", action="store_true",
+                             help="inclui os projetos inativos (por padrão ficam de fora)")
+    sync_parser.add_argument("-i", dest="inactives", action="store_true", help=argparse.SUPPRESS)  # o nome ate a 1.3
+    sync_parser.add_argument("--cached", action="store_true", help=argparse.SUPPRESS)  # o role sso e o role console passam
     sync_parser.set_defaults(run=cmd_sync)
-    cache_parser = commands.add_parser("cache")
-    cache_parser.add_argument("value", nargs="?", help="sempre, 10m, 30m, 1h, 12h ou 24h")
-    cache_parser.set_defaults(run=cmd_cache)
+    cache_parser = command("cache-time", "Mostra ou muda de quanto em quanto tempo o role sso e o role console buscam "
+                                         "no Confluence. Sem duração, mostra o tempo atual e, num terminal, deixa escolher.")
+    cache_parser.add_argument("value", nargs="?", metavar="duração", help="sempre, 10m, 30m, 1h, 12h ou 24h (até 24 h)")
+    cache_parser.set_defaults(run=cmd_cache_time)
 
-    commands.add_parser("squads").set_defaults(run=cmd_squads)
-    setup_parser = commands.add_parser("setup")
+    command("squads", "Escolhe de quais squads listar os perfis e sincroniza.").set_defaults(run=cmd_squads)
+    setup_parser = command("setup", "Refaz o trecho inicial do config (sso-session e perfil base).")
     setup_parser.add_argument("-a", "--advanced", action="store_true", help="pergunta também os valores que usam o padrão")
     setup_parser.set_defaults(run=cmd_setup)
-    commands.add_parser("status").set_defaults(run=cmd_status)
-    commands.add_parser("browser").set_defaults(run=cmd_browser)
-    preset_parser = commands.add_parser("preset")
-    preset_parser.add_argument("source", nargs="?", help="caminho, URL https ou repo.git#arquivo do TOML")
+    command("status", "Até quando a credencial vale, se renova sozinha e quando foi o último sync.").set_defaults(run=cmd_status)
+    command("browser", "Navegador do console e do login SSO, e como as contas abrem no console.").set_defaults(run=cmd_browser)
+    preset_parser = command("preset", "Mostra, instala, atualiza ou remove o preset da empresa.")
+    preset_parser.add_argument("source", nargs="?", metavar="origem", help="caminho, URL https ou repo.git#arquivo do TOML")
     preset_parser.add_argument("-u", "--update", action="store_true", help="busca de novo da origem em que foi instalado")
     preset_parser.add_argument("-r", "--remove", action="store_true", help="remove o preset instalado")
     preset_parser.add_argument("-y", "--yes", action="store_true", help="instala sem pedir confirmação")
     preset_parser.set_defaults(run=cmd_preset)
-    notices = commands.add_parser("notices")
-    notices.add_argument("state", nargs="?", choices=("on", "off"))
+    notices = command("notices", "Liga ou desliga a linha \"Renovando as credenciais...\" da renovação automática.")
+    notices.add_argument("state", nargs="?", choices=("on", "off"), metavar="on|off")
     notices.set_defaults(run=cmd_notices)
-    commands.add_parser("open-console").set_defaults(run=cmd_open_console)
-    commands.add_parser("token").set_defaults(run=cmd_token)
-    doctor_parser = commands.add_parser("doctor")
+    command("open-console").set_defaults(run=cmd_open_console)
+    command("token", "Troca o token do Confluence (testa antes de guardar).").set_defaults(run=cmd_token)
+    doctor_parser = command("doctor", "Confere a instalação e a configuração e diz como consertar.")
     doctor_parser.add_argument("-f", "--fix", action="store_true", help="aplica os consertos automáticos")
     doctor_parser.add_argument("-o", "--online", action="store_true", help="testa o token no Confluence")
     doctor_parser.set_defaults(run=cmd_doctor)
 
-    save = commands.add_parser("session-save")
+    save = command("session-save")
     save.add_argument("profile")
     save.add_argument("expiration", nargs="?", default="")
     save.add_argument("--renewed", action="store_true", help="renovacao: mantem a janela e a escolha de renovar")
     save.add_argument("--no-renew", action="store_true", help="desliga a renovacao automatica desta sessao")
     save.set_defaults(run=cmd_session_save)
 
-    pick = commands.add_parser("pick")
+    pick = command("pick")
     pick.add_argument("--inactives", action="store_true",
                       help="muda a dica quando nada e encontrado e vale para a nova busca no Confluence")
     pick.add_argument("terms", nargs="*")
@@ -772,7 +778,7 @@ def build_parser():
     pick.add_argument("--output", help="grava o nome escolhido neste arquivo em vez do stdout (o PowerShell usa)")
     pick.set_defaults(run=cmd_pick)
 
-    prune = commands.add_parser("prune-exported")
+    prune = command("prune-exported")
     prune.add_argument("keep", nargs="?", default="")
     prune.add_argument("--credentials", help="padrão: AWS_SHARED_CREDENTIALS_FILE ou ~/.aws/credentials")
     prune.set_defaults(run=cmd_prune)

@@ -9,14 +9,19 @@
 #   role console [termos] [flags]  sync dos perfis, escolha com busca e abre o console
 #   role sso -                     volta ao perfil usado antes do ultimo (tambem no console)
 #   role assume ...                o assume do Granted, no terminal atual
-#   -R, --refresh      busca no Confluence agora, sem o cache (role cache escolhe o tempo)
-#   -i, --inactives    inclui os projetos inativos (por padrao ficam de fora)
-#   -n, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
+#   -h, --help         a ajuda do comando (role assume -h: a do Granted)
+#   -R, --refresh      busca no Confluence agora, sem o cache (role cache-time escolhe o tempo)
+#   -I, --inactives    inclui os projetos inativos (por padrao ficam de fora)
+#   -N, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
 #   -U, --unset        (sso) limpa o terminal, o perfil compartilhado e as credenciais
 #   -S, --squads       escolhe de quais squads listar os perfis
 #   -B, --setup        (sso) refaz o trecho inicial do config (sso-session e perfil base)
 #   -T, --status       (sso) ate quando a credencial vale
 #   role <qualquer outro>          vai para o `roleroster` e, se nao for dele, para o Granted
+#
+# As abreviacoes do roleroster sao maiusculas: as minusculas (-r regiao, -s servico, -t terminal, -u URL...)
+# sao do assume do Granted, que recebe tudo o que nao e do roleroster. O -i e o -n das versoes ate a 1.3
+# continuam valendo, sem aparecer na ajuda.
 #
 # Funciona no fish 3.2 ou superior.
 
@@ -164,7 +169,7 @@ _aws_load_files
 function _aws_is_passthrough
     for arg in $argv
         switch $arg
-            case --unset --un --help -h --version -v
+            case --unset --un --version -v
                 return 0
         end
     end
@@ -206,8 +211,10 @@ function _aws_expand_short
                 set -a _AWS_ARGV --status
             case -U
                 set -a _AWS_ARGV --unset
-            case -n
+            case -N -n
                 set -a _AWS_ARGV --no-renew
+            case -I
+                set -a _AWS_ARGV --inactives
             case -R
                 set -a _AWS_ARGV --refresh
             case '*'
@@ -291,9 +298,18 @@ function _aws_assume_and_share
     return 0 # o `set -e` de uma variavel que nao existe deixa $status 4, e o `set -gx` nao o zera
 end
 
+# -h, --help ou -help: a ajuda do roleroster para o comando (sso ou console), nao a do assume.
+function _aws_wants_help
+    _aws_has_arg -h $argv; or _aws_has_arg --help $argv; or _aws_has_arg -help $argv
+end
+
 function _role_sso
     _aws_expand_short $argv
     set -l args $_AWS_ARGV
+    if _aws_wants_help $args
+        _aws_profiles help sso
+        return
+    end
     if _aws_has_arg --squads $args
         _aws_profiles squads
         return
@@ -360,6 +376,10 @@ end
 function _role_console
     _aws_expand_short $argv
     set -l args $_AWS_ARGV
+    if _aws_wants_help $args
+        _aws_profiles help console
+        return
+    end
     if _aws_has_arg --squads $args
         _aws_profiles squads
         return
@@ -420,7 +440,7 @@ end
 # Recarregar o script (role init) nao duplica as sugestoes: apaga as do role antes de registrar.
 complete -c role -e
 complete -c role -f
-complete -c role -n __fish_use_subcommand -a 'sso console assume sync cache squads setup status browser notices token doctor preset init granted'
+complete -c role -n __fish_use_subcommand -a 'sso console assume sync cache-time squads setup status browser notices token doctor preset init granted'
 complete -c role -n '__fish_seen_subcommand_from sso console assume' -a '(_role_profile_names)'
 complete -c role -n '__fish_seen_subcommand_from sso console' -l refresh -d 'busca no Confluence agora'
 complete -c role -n '__fish_seen_subcommand_from sso console' -l inactives -d 'inclui os projetos inativos'
@@ -429,7 +449,7 @@ complete -c role -n '__fish_seen_subcommand_from sso' -l no-renew -d 'não renov
 complete -c role -n '__fish_seen_subcommand_from sso' -l unset -d 'limpa o terminal'
 complete -c role -n '__fish_seen_subcommand_from sso' -l setup -d 'refaz o trecho inicial'
 complete -c role -n '__fish_seen_subcommand_from sso' -l status -d 'até quando a credencial vale'
-complete -c role -n '__fish_seen_subcommand_from cache' -a 'sempre 10m 30m 1h 12h 24h'
+complete -c role -n '__fish_seen_subcommand_from cache-time' -a 'sempre 10m 30m 1h 12h 24h'
 complete -c role -n '__fish_seen_subcommand_from notices' -a 'on off'
 
 # ---------------------------------------------------------------- antes de cada prompt
