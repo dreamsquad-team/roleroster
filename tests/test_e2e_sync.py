@@ -57,9 +57,9 @@ class SyncCase(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def sync(self, inactives=False):
+    def sync(self, inactives=False, cached=False):
         self.warnings.clear()
-        args = argparse.Namespace(aws_config=None, inactives=inactives)
+        args = argparse.Namespace(aws_config=None, inactives=inactives, cached=cached)
         return profiles.cmd_sync(args, QuietConsole())
 
 class SyncEndToEndTest(SyncCase):
@@ -122,12 +122,33 @@ class SyncEndToEndTest(SyncCase):
         self.assertIn("Sync ignorado", self.warnings[0])
         self.assertIn("token", self.warnings[0])
 
+    def test_role_sso_uses_the_cache_and_makes_no_request_within_its_time(self):
+        self.sync(cached=True)
+        self.fake.requests.clear()
+        self.sync(cached=True)
+        self.assertEqual(self.fake.requests, [])
+        self.assertIn("do cache", self.warnings[0])
+
+    def test_a_new_sync_only_downloads_the_pages_that_changed(self):
+        self.sync()
+        self.fake.pages[1]["version"] = 2
+        self.fake.pages[1]["body"] = section("Switch Role", profile_block("beta-hml", "222222222229"))
+        self.fake.requests.clear()
+        self.sync()
+        bodies = [r for r in self.fake.requests if "body.storage" in r]
+        self.assertEqual(len(bodies), 1)
+        self.assertIn("102", bodies[0])
+        text = self.config.read_text()
+        self.assertIn("[profile beta-hml]", text)
+        self.assertNotIn("beta-prod", text)
+        self.assertIn("[profile alfa-prod]", text)  # o que nao mudou veio do cache das paginas
+
     def test_a_server_that_is_down_is_reported_and_the_config_is_left_alone(self):
         self.fake.__exit__(None, None, None)
         before = self.config.read_text()
         self.assertEqual(self.sync(), 0)
         self.assertEqual(self.config.read_text(), before)
-        self.assertIn("sem conexao", self.warnings[0])
+        self.assertIn("sem conexão", self.warnings[0])
         self.fake.__enter__()  # o addCleanup encerra de novo
 
     def test_a_company_with_other_conventions_works_through_settings(self):

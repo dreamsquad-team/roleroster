@@ -7,7 +7,9 @@
 #
 #   role sso [termos] [flags]      sync dos perfis, escolha com busca e assume
 #   role console [termos] [flags]  sync dos perfis, escolha com busca e abre o console
+#   role sso -                     volta ao perfil usado antes do ultimo (tambem no console)
 #   role assume ...                o assume do Granted, no terminal atual
+#   -R, --refresh      busca no Confluence agora, sem o cache (role cache escolhe o tempo)
 #   -i, --inactives    inclui os projetos inativos (por padrao ficam de fora)
 #   -n, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
 #   -U, --unset        (sso) limpa o terminal, o perfil compartilhado e as credenciais
@@ -33,6 +35,7 @@ set -g _AWS_RENEW_MARGIN 600 # renova quando faltam menos de 10 min para a crede
 set -g _AWS_RENEW_BACKOFF 300 # depois de uma falha, este terminal espera 5 min para tentar de novo
 set -g _AWS_RENEW_RETRY_AT 0
 set -g _AWS_NO_RENEW ""
+set -g _AWS_REFRESH ""
 set -g _AWS_ARGV
 set -g _AWS_REST
 set -g _AWS_ARGS
@@ -177,8 +180,13 @@ end
 
 # Sincroniza os perfis. So cancelar a configuracao (Ctrl-C, saida 130)
 # interrompe o comando; qualquer outra falha so avisa e segue com o config atual.
+# Dentro do tempo do cache (role cache) o roleroster nem chama o Confluence; com -R ele busca agora.
 function _aws_sync
-    _aws_profiles sync $argv
+    if test -n "$_AWS_REFRESH"
+        _aws_profiles sync $argv
+    else
+        _aws_profiles sync --cached $argv
+    end
     set -l rc $status
     _aws_load_files # o onboarding pode ter acabado de gravar os arquivos da AWS
     test $rc -ne 130
@@ -200,18 +208,21 @@ function _aws_expand_short
                 set -a _AWS_ARGV --unset
             case -n
                 set -a _AWS_ARGV --no-renew
+            case -R
+                set -a _AWS_ARGV --refresh
             case '*'
                 set -a _AWS_ARGV $arg
         end
     end
 end
 
-# -i/--inactives e --no-renew sao nossas, nao do assume: saem dos argumentos.
-# Deixa _AWS_INACTIVE_FLAG (vazio ou --inactives), _AWS_NO_RENEW (vazio ou 1)
+# -i/--inactives, --no-renew e --refresh sao nossas, nao do assume: saem dos argumentos.
+# Deixa _AWS_INACTIVE_FLAG (vazio ou --inactives), _AWS_NO_RENEW e _AWS_REFRESH (vazio ou 1)
 # e o restante em _AWS_REST.
 function _aws_split_flags
     set -g _AWS_INACTIVE_FLAG
     set -g _AWS_NO_RENEW ""
+    set -g _AWS_REFRESH ""
     set -g _AWS_REST
     for arg in $argv
         switch $arg
@@ -219,6 +230,8 @@ function _aws_split_flags
                 set -g _AWS_INACTIVE_FLAG --inactives
             case --no-renew
                 set -g _AWS_NO_RENEW 1
+            case --refresh
+                set -g _AWS_REFRESH 1
             case '*'
                 set -a _AWS_REST $arg
         end
@@ -227,11 +240,12 @@ end
 
 # Os termos digitados (ate a primeira flag) viram a busca. Deixa em _AWS_ARGS
 # o perfil escolhido seguido das flags. Sem fzf, repassa tudo ao seletor do Granted.
+# Um `-` sozinho e um termo (o perfil anterior), nao uma flag.
 function _aws_choose
     set -l terms
     set -l rest $argv
     while test (count $rest) -gt 0
-        string match -q -- '-*' $rest[1]; and break
+        test "$rest[1]" != "-"; and string match -q -- '-*' $rest[1]; and break
         set -a terms $rest[1]
         set -e rest[1]
     end
@@ -391,6 +405,32 @@ function role
             return $rc
     end
 end
+
+# ---------------------------------------------------------------- Tab
+
+# Nomes dos perfis do config da AWS, sem os *-exported (o assume grava esses no credentials).
+function _role_profile_names
+    set -l config $AWS_CONFIG_FILE
+    test -n "$config"; or set config $HOME/.aws/config
+    test -r "$config"; or return 0
+    string replace -r -f -- '^\s*\[profile\s+([^\]\s]+)\s*\].*$' '$1' <$config | string match -v -- "*$_AWS_EXPORT_SUFFIX"
+    return 0
+end
+
+# Recarregar o script (role init) nao duplica as sugestoes: apaga as do role antes de registrar.
+complete -c role -e
+complete -c role -f
+complete -c role -n __fish_use_subcommand -a 'sso console assume sync cache squads setup status browser notices token doctor preset init granted'
+complete -c role -n '__fish_seen_subcommand_from sso console assume' -a '(_role_profile_names)'
+complete -c role -n '__fish_seen_subcommand_from sso console' -l refresh -d 'busca no Confluence agora'
+complete -c role -n '__fish_seen_subcommand_from sso console' -l inactives -d 'inclui os projetos inativos'
+complete -c role -n '__fish_seen_subcommand_from sso console' -l squads -d 'escolhe os squads'
+complete -c role -n '__fish_seen_subcommand_from sso' -l no-renew -d 'não renova sozinho'
+complete -c role -n '__fish_seen_subcommand_from sso' -l unset -d 'limpa o terminal'
+complete -c role -n '__fish_seen_subcommand_from sso' -l setup -d 'refaz o trecho inicial'
+complete -c role -n '__fish_seen_subcommand_from sso' -l status -d 'até quando a credencial vale'
+complete -c role -n '__fish_seen_subcommand_from cache' -a 'sempre 10m 30m 1h 12h 24h'
+complete -c role -n '__fish_seen_subcommand_from notices' -a 'on off'
 
 # ---------------------------------------------------------------- antes de cada prompt
 

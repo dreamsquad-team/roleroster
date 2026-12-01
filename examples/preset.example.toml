@@ -32,3 +32,4 @@ url = "https://acme.atlassian.net"
 root_id = "123456"                   # pasta com uma pasta por squad
 role_section = "Switch Role"         # titulo da secao com o bloco de codigo
 inactive_prefix = "Archived"         # paginas e pastas com este inicio de titulo ficam de fora
+cache = "12h"                        # de quanto em quanto tempo o role sso busca no Confluence ("sempre" = sem cache)

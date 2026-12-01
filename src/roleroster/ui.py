@@ -308,6 +308,18 @@ class PromptConsole(Console):
     def confirm(self, prompt, default=True):
         return self.choose(prompt, [("Sim", ""), ("Não", "")], default=0 if default else 1) == 0
 
+    def choose_filtered(self, prompt, labels):
+        """Lista longa com filtro (o seletor de perfis sem fzf): digitar filtra, setas andam, Enter escolhe.
+
+        A lista rola ate o item marcado, entao centenas de perfis cabem em qualquer terminal. Devolve o indice.
+        """
+        q, common = self._questionary()
+        choices = [q.Choice(title=label, value=index) for index, label in enumerate(labels)]
+        return self._run(q.select(
+            f"{prompt}:", choices=choices, use_search_filter=True, use_jk_keys=False, use_indicator=False,
+            instruction="(digite para filtrar, setas escolhem, Enter confirma)", **common,
+        ))
+
     def choose_squads(self, squads, selected_ids):
         q, common = self._questionary()
         choices = [q.Choice(title=s["title"], value=s["id"], checked=s["id"] in selected_ids) for s in squads]

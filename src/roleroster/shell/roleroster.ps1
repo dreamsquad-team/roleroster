@@ -11,7 +11,9 @@
 #
 #   role sso [termos] [flags]      sync dos perfis, escolha com busca e assume
 #   role console [termos] [flags]  sync dos perfis, escolha com busca e abre o console
+#   role sso -                     volta ao perfil usado antes do ultimo (tambem no console)
 #   role assume ...                o assume do Granted, no terminal atual
+#   -R, --refresh      busca no Confluence agora, sem o cache (role cache escolhe o tempo)
 #   -i, --inactives    inclui os projetos inativos (por padrao ficam de fora)
 #   -n, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
 #   -U, --unset        (sso) limpa o terminal, o perfil compartilhado e as credenciais
@@ -149,7 +151,7 @@ _AwsLoadFiles
 function global:_AwsIsPassthrough {
     param([string[]]$Arguments)
     foreach ($argument in $Arguments) {
-        if ($argument -in '--unset', '--un', '--help', '-h', '--version', '-v') { return $true }
+        if ($argument -cin '--unset', '--un', '--help', '-h', '--version', '-v') { return $true }
     }
     return $false
 }
@@ -160,56 +162,77 @@ function global:_AwsIsPassthrough {
 # Os resultados das funcoes que chamam o roleroster ou o assume ficam em variaveis ($global:_RoleOk,
 # $global:_RoleCode) e nao em `return`: o que um programa imprime entra no retorno da funcao, e capturar a
 # saida tiraria o terminal dos programas interativos (a configuracao, o login).
+#
+# Dentro do tempo do cache (role cache) o roleroster nem chama o Confluence; com -R ($Refresh) ele busca agora.
 function global:_AwsSync {
-    param([string[]]$Arguments)
-    _AwsProfiles sync @Arguments
+    param([string[]]$Arguments, [bool]$Refresh = $false)
+    if ($Refresh) { _AwsProfiles sync @Arguments } else { _AwsProfiles sync --cached @Arguments }
     $global:_RoleCode = $LASTEXITCODE
     _AwsLoadFiles  # o onboarding pode ter acabado de gravar os arquivos da AWS
     $global:_RoleOk = ($global:_RoleCode -ne 130)
 }
 
 # Formas curtas das nossas flags, escolhidas para nao colidir com as do assume.
+# Comparacao com caixa: o PowerShell ignora a caixa por padrao (inclusive nas chaves de um @{}), e o -s, -t, -u e -r
+# do assume (servico, terminal, URL, regiao) virariam o nosso -S, -T, -U e -R.
 function global:_AwsExpandShort {
     param([string[]]$Arguments)
-    $map = @{ '-S' = '--squads'; '-B' = '--setup'; '-T' = '--status'; '-U' = '--unset'; '-n' = '--no-renew' }
     $result = @()
     foreach ($argument in $Arguments) {
-        if ($map.ContainsKey($argument)) { $result += $map[$argument] } else { $result += $argument }
+        switch -CaseSensitive ($argument) {
+            '-S' { $result += '--squads' }
+            '-B' { $result += '--setup' }
+            '-T' { $result += '--status' }
+            '-U' { $result += '--unset' }
+            '-n' { $result += '--no-renew' }
+            '-R' { $result += '--refresh' }
+            default { $result += $argument }
+        }
     }
     return $result  # o chamador usa @(...): um item so ou nenhum continua sendo um array
 }
 
-# -i/--inactives e --no-renew sao nossas, nao do assume: saem dos argumentos.
-# Devolve @{ Inactive = @() ou @('--inactives'); NoRenew = $bool; Rest = @(...) }.
+# -i/--inactives, --no-renew e --refresh sao nossas, nao do assume: saem dos argumentos.
+# Devolve @{ Inactive = @() ou @('--inactives'); NoRenew = $bool; Refresh = $bool; Rest = @(...) }.
+# -ceq: o -R (maiusculo, refresh) nao pode ser confundido com o -r (regiao) do assume.
 function global:_AwsSplitFlags {
     param([string[]]$Arguments)
-    $split = @{ Inactive = @(); NoRenew = $false; Rest = @() }
+    $split = @{ Inactive = @(); NoRenew = $false; Refresh = $false; Rest = @() }
     foreach ($argument in $Arguments) {
-        if ($argument -eq '-i' -or $argument -eq '--inactives') { $split.Inactive = @('--inactives') }
-        elseif ($argument -eq '--no-renew') { $split.NoRenew = $true }
+        if ($argument -ceq '-i' -or $argument -ceq '--inactives') { $split.Inactive = @('--inactives') }
+        elseif ($argument -ceq '--no-renew') { $split.NoRenew = $true }
+        elseif ($argument -ceq '--refresh') { $split.Refresh = $true }
         else { $split.Rest += $argument }
     }
     return $split
 }
 
-# Os termos digitados (ate a primeira flag) viram a busca. Devolve o perfil escolhido seguido das flags
-# (ou $null se o usuario cancelou). Sem fzf, repassa tudo ao seletor do Granted.
+# Os termos digitados (ate a primeira flag) viram a busca. Deixa em $global:_RoleChoice o perfil escolhido seguido
+# das flags e em $global:_RoleCode o codigo (0 escolheu). Sem fzf e sem terminal para o seletor do roleroster,
+# repassa tudo ao seletor do Granted. Um `-` sozinho e um termo (o perfil anterior), nao uma flag.
+# O nome escolhido volta num arquivo (--output), nao no stdout: capturar o stdout tiraria o console do seletor,
+# porque no Windows o fzf e o seletor do roleroster desenham na tela pelo handle do stdout.
 function global:_AwsChoose {
     param([string[]]$Inactive, [string[]]$Arguments)
     $terms = @()
     $index = 0
-    while ($index -lt $Arguments.Count -and -not $Arguments[$index].StartsWith('-')) {
+    while ($index -lt $Arguments.Count -and ($Arguments[$index] -eq '-' -or -not $Arguments[$index].StartsWith('-'))) {
         $terms += $Arguments[$index]
         $index++
     }
     $flags = @($Arguments | Select-Object -Skip $index)
-    $output = _AwsProfiles pick @Inactive @terms
-    $code = $LASTEXITCODE
-    switch ($code) {
-        0 { $profile = (($output | ForEach-Object { "$_" }) -join "`n").Trim(); return @{ Args = @($profile) + $flags; Code = 0 } }
-        3 { return @{ Args = $terms + $flags; Code = 0 } }
-        default { return @{ Args = @(); Code = $code } }
+    $resultFile = [IO.Path]::GetTempFileName()
+    try {
+        _AwsProfiles pick @Inactive --output $resultFile @terms
+        $code = $LASTEXITCODE
+        $picked = ([IO.File]::ReadAllText($resultFile, $global:_RoleUtf8)).Trim()
+    } finally {
+        Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
     }
+    $global:_RoleCode = $code
+    if ($code -eq 0) { $global:_RoleChoice = @($picked) + $flags }
+    elseif ($code -eq 3) { $global:_RoleChoice = $terms + $flags; $global:_RoleCode = 0 }
+    else { $global:_RoleChoice = @() }
 }
 
 # ---------------------------------------------------------------- assume
@@ -259,13 +282,13 @@ function global:_RoleSso {
     }
 
     $split = _AwsSplitFlags $Arguments
-    _AwsSync $split.Inactive
+    _AwsSync $split.Inactive $split.Refresh
     if (-not $global:_RoleOk) { $global:LASTEXITCODE = 130; return }
     if (-not (_AwsNeedGranted)) { $global:LASTEXITCODE = 1; return }
-    $choice = _AwsChoose $split.Inactive $split.Rest
-    if ($choice.Code -ne 0) { $global:LASTEXITCODE = $choice.Code; return }
+    _AwsChoose $split.Inactive $split.Rest
+    if ($global:_RoleCode -ne 0) { $global:LASTEXITCODE = $global:_RoleCode; return }
     $global:_AwsNoRenew = $split.NoRenew
-    _AwsAssumeAndShare 'new' $choice.Args
+    _AwsAssumeAndShare 'new' $global:_RoleChoice
 }
 
 # Abre o console conforme ROLEROSTER_CONSOLE_MODE (escolhido em `role browser`):
@@ -314,12 +337,12 @@ function global:_RoleConsole {
         return
     }
     $split = _AwsSplitFlags $Arguments
-    _AwsSync $split.Inactive
+    _AwsSync $split.Inactive $split.Refresh
     if (-not $global:_RoleOk) { $global:LASTEXITCODE = 130; return }
     if (-not (_AwsNeedGranted)) { $global:LASTEXITCODE = 1; return }
-    $choice = _AwsChoose $split.Inactive $split.Rest
-    if ($choice.Code -ne 0) { $global:LASTEXITCODE = $choice.Code; return }
-    _RoleOpenConsole $choice.Args
+    _AwsChoose $split.Inactive $split.Rest
+    if ($global:_RoleCode -ne 0) { $global:LASTEXITCODE = $global:_RoleCode; return }
+    _RoleOpenConsole $global:_RoleChoice
 }
 
 function global:role {

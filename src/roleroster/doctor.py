@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import awscli_install, browsers, confluence, granted, granted_install, init, onboarding, paths, vault
+from . import awscli_install, browsers, confluence, granted, granted_install, init, onboarding, paths, settings, synccache, vault
 from . import awsconfig as sync
 
 TESTED_GRANTED = granted_install.VERSION
@@ -230,9 +230,20 @@ def check_confluence(online):
         results.append(Result(OK, "Token no .env (não há cofre do sistema disponível)"))
     if not os.environ.get("CONFLUENCE_SQUAD_IDS"):
         results.append(Result(WARN, "Nenhum squad escolhido", "role squads"))
+    results.append(check_sync_cache())
     if online and token:
         results.append(check_token_online(base, email, token))
     return results
+
+
+def check_sync_cache():
+    value = settings.get("sync_cache")
+    seconds = synccache.parse_duration(value)
+    if seconds is None:
+        hint = f"vale o padrão ({synccache.DEFAULT}); role cache escolhe outro"
+        return Result(WARN, f"Tempo do cache do Confluence inválido: {value}", hint)
+    how = f"a cada {synccache.describe(seconds)}" if seconds else "a cada uso (sem cache)"
+    return Result(OK, f"Busca no Confluence {how}")
 
 
 def check_token_online(base, email, token):

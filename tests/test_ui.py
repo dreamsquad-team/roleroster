@@ -186,6 +186,38 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(self.choose(["0", "9", "x", "2"]), 1)
 
 
+class ChooseFilteredTest(unittest.TestCase):
+    """O seletor de perfis sem fzf, com o teclado de verdade do prompt_toolkit (entrada por um pipe)."""
+
+    LABELS = ["acme-prod   Acme Corp  111111111111", "acme-dev    Acme Corp  222222222222", "beta-prod   Beta  333333333333"]
+
+    def choose(self, keys):
+        import questionary
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output import DummyOutput
+
+        console = ui.PromptConsole()
+        with create_pipe_input() as pipe:
+            pipe.send_text(keys)
+            common = {"input": pipe, "output": DummyOutput()}
+            with mock.patch.object(console, "_questionary", return_value=(questionary, common)):
+                return console.choose_filtered("Perfil", self.LABELS)
+
+    def test_enter_takes_the_first_one(self):
+        self.assertEqual(self.choose("\r"), 0)
+
+    def test_typing_filters_and_enter_takes_the_first_match(self):
+        self.assertEqual(self.choose("beta\r"), 2)
+        self.assertEqual(self.choose("2222\r"), 1)
+
+    def test_arrows_move_inside_the_filtered_list(self):
+        self.assertEqual(self.choose("acme\x1b[B\r"), 1)  # seta para baixo
+
+    def test_ctrl_c_cancels_the_whole_command(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.choose("\x03")
+
+
 class SquadsByNumberTest(unittest.TestCase):
     """Sem fzf o seletor cai num prompt numerado."""
 

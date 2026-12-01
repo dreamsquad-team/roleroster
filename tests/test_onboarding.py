@@ -113,7 +113,8 @@ class EnvTestCase(unittest.TestCase):
         patch_dir.start()
         self.addCleanup(patch_dir.stop)
         self.fill(AWS_CONFIG_FILE=str(self.aws / "config"), AWS_SHARED_CREDENTIALS_FILE=str(self.aws / "credentials"),
-                  ROLEROSTER_SOURCE_PROFILE="BASE", ROLEROSTER_BROWSER="chrome")  # navegador ja definido: so a BrowserStepTest testa o passo
+                  ROLEROSTER_SOURCE_PROFILE="BASE", ROLEROSTER_BROWSER="chrome",  # navegador ja definido: so a BrowserStepTest testa o passo
+                  ROLEROSTER_SYNC_CACHE="12h")  # cache ja escolhido: so a SyncCacheStepTest testa o passo
         for name, value in (
             ("get_token", lambda: os.environ.get("CONFLUENCE_TOKEN", "")),
             ("require_config", lambda: (os.environ["CONFLUENCE_BASE_URL"], "auth")),
@@ -550,6 +551,60 @@ class BrowserStepTest(EnvTestCase):
         onboarding.ensure_ready(console, path=self.env_path)
         titles = [title for _, _, title in console.steps]
         self.assertEqual(titles, [onboarding.TITLE_BROWSER, onboarding.TITLE_CONFLUENCE, onboarding.TITLE_SQUADS])
+
+
+class SyncCacheStepTest(EnvTestCase):
+    """De quanto em quanto tempo o role sso busca no Confluence: perguntado uma vez, nunca num script."""
+
+    def setUp(self):
+        super().setUp()
+        del os.environ["ROLEROSTER_SYNC_CACHE"]
+        patch = mock.patch.object(settings.preset, "load_installed", return_value={})
+        self.load_preset = patch.start()
+        self.addCleanup(patch.stop)
+
+    def configured(self):
+        self.fill(CONFLUENCE_BASE_URL="https://a.atlassian.net", CONFLUENCE_EMAIL="a@b.co", CONFLUENCE_TOKEN="t",
+                  CONFLUENCE_SQUAD_IDS="11")
+        (self.aws / "config").write_text("[profile BASE]\nregion = us-east-1\n")
+
+    def test_the_choices_go_from_every_use_to_24_hours_and_12_hours_is_the_default(self):
+        console = FakeConsole()
+        onboarding.ask_sync_cache(console, self.env_path)
+        self.assertEqual([label for label, _ in console.choose_options], ["A cada uso", "10 min", "30 min", "1 h", "12 h", "24 h"])
+        self.assertEqual(self.env_lines()["ROLEROSTER_SYNC_CACHE"], "12h")
+        self.assertIn("a cada 12 h", console.oks[0])
+
+    def test_every_use_means_no_cache(self):
+        console = FakeConsole(choices=[0])
+        onboarding.ask_sync_cache(console, self.env_path)
+        self.assertEqual(self.env_lines()["ROLEROSTER_SYNC_CACHE"], "sempre")
+        self.assertIn("sem cache", console.oks[0])
+
+    def test_existing_installs_get_only_this_step_and_it_never_blocks_a_script(self):
+        self.configured()
+        console = FakeConsole(choices=[3])
+        onboarding.ensure_ready(console, path=self.env_path)
+        self.assertEqual(console.steps, [(1, 1, onboarding.TITLE_CACHE)])
+        self.assertEqual(self.env_lines()["ROLEROSTER_SYNC_CACHE"], "1h")
+        script = FakeConsole(interactive=False)
+        del os.environ["ROLEROSTER_SYNC_CACHE"]
+        onboarding.ensure_ready(script, path=self.env_path)
+        self.assertEqual(script.steps, [])
+
+    def test_a_company_preset_answers_it(self):
+        self.configured()
+        self.load_preset.return_value = {"sync_cache": "30m"}
+        console = FakeConsole()
+        onboarding.ensure_ready(console, path=self.env_path)
+        self.assertEqual(console.steps, [])
+
+    def test_in_a_first_run_it_is_the_last_step_and_appears_in_the_summary(self):
+        console = FakeConsole(answers=["acme", "dev@acme.com", "123"], secrets=["t"], squads_choice=["11"], choices=[2])
+        onboarding.ensure_ready(console, path=self.env_path)
+        titles = [title for _, _, title in console.steps]
+        self.assertEqual(titles, [onboarding.TITLE_CONFLUENCE, onboarding.TITLE_SQUADS, onboarding.TITLE_CACHE])
+        self.assertEqual(console.summaries[0][1]["Busca"], "a cada 30 min")
 
 
 class FirstRunTest(EnvTestCase):

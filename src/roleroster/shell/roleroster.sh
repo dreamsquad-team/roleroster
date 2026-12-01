@@ -11,7 +11,9 @@
 #
 #   role sso [termos] [flags]      sync dos perfis, escolha com busca e assume
 #   role console [termos] [flags]  sync dos perfis, escolha com busca e abre o console
+#   role sso -                     volta ao perfil usado antes do ultimo (tambem no console)
 #   role assume ...                o assume do Granted, no terminal atual
+#   -R, --refresh      busca no Confluence agora, sem o cache (role cache escolhe o tempo)
 #   -i, --inactives    inclui os projetos inativos (por padrao ficam de fora)
 #   -n, --no-renew     (sso) nao renova as credenciais sozinho (por padrao renova por ate 12 h)
 #   -U, --unset        (sso) limpa o terminal, o perfil compartilhado e as credenciais
@@ -22,6 +24,7 @@
 #                                  se nao for dele, para o Granted
 #
 # Na primeira vez o sync pergunta o que faltar (arquivos da AWS, trecho inicial, Confluence).
+# O Tab completa os comandos, as flags e os nomes dos perfis (no zsh, quando o compinit esta ligado).
 
 _ROLE_HOME="${ROLEROSTER_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/roleroster}"
 _AWS_STATE_FILE="$_ROLE_HOME/state/current_profile"
@@ -156,8 +159,13 @@ _aws_has_arg() {
 
 # Sincroniza os perfis. So cancelar a configuracao (Ctrl-C, saida 130)
 # interrompe o comando; qualquer outra falha so avisa e segue com o config atual.
+# Dentro do tempo do cache (role cache) o roleroster nem chama o Confluence; com -R ele busca agora.
 _aws_sync() {
-  _aws_profiles sync "$@"
+  if [ -n "$_AWS_REFRESH" ]; then
+    _aws_profiles sync "$@"
+  else
+    _aws_profiles sync --cached "$@"
+  fi
   local rc=$?
   _aws_load_files  # o onboarding pode ter acabado de gravar os arquivos da AWS
   [ "$rc" -ne 130 ]
@@ -175,23 +183,26 @@ _aws_expand_short() {
       -T) _AWS_ARGV+=(--status) ;;
       -U) _AWS_ARGV+=(--unset) ;;
       -n) _AWS_ARGV+=(--no-renew) ;;
+      -R) _AWS_ARGV+=(--refresh) ;;
       *) _AWS_ARGV+=("$arg") ;;
     esac
   done
 }
 
-# -i/--inactives e --no-renew sao nossas, nao do assume: saem dos argumentos.
-# Deixa _AWS_INACTIVE_FLAG (vazio ou --inactives), _AWS_NO_RENEW (vazio ou 1)
+# -i/--inactives, --no-renew e --refresh sao nossas, nao do assume: saem dos argumentos.
+# Deixa _AWS_INACTIVE_FLAG (vazio ou --inactives), _AWS_NO_RENEW e _AWS_REFRESH (vazio ou 1)
 # e o restante em _AWS_REST.
 _aws_split_flags() {
   _AWS_INACTIVE_FLAG=()
   _AWS_NO_RENEW=
+  _AWS_REFRESH=
   _AWS_REST=()
   local arg
   for arg in "$@"; do
     case $arg in
       -i|--inactives) _AWS_INACTIVE_FLAG=(--inactives) ;;
       --no-renew) _AWS_NO_RENEW=1 ;;
+      --refresh) _AWS_REFRESH=1 ;;
       *) _AWS_REST+=("$arg") ;;
     esac
   done
@@ -199,11 +210,12 @@ _aws_split_flags() {
 
 # Os termos digitados (ate a primeira flag) viram a busca. Deixa em _AWS_ARGS
 # o perfil escolhido seguido das flags. Sem fzf, repassa tudo ao seletor do Granted.
+# Um `-` sozinho e um termo (o perfil anterior), nao uma flag.
 _aws_choose() {
   local -a terms
   terms=()
   while [ $# -gt 0 ]; do
-    case $1 in -*) break ;; esac
+    case $1 in -) ;; -*) break ;; esac
     terms+=("$1")
     shift
   done
@@ -347,6 +359,56 @@ role() {
       return $rc ;;
   esac
 }
+
+# ---------------------------------------------------------------- Tab
+
+# Nomes dos perfis do config da AWS, sem os *-exported (o assume grava esses no credentials).
+_role_profile_names() {
+  local config="${AWS_CONFIG_FILE:-$HOME/.aws/config}"
+  [ -r "$config" ] || return 0
+  sed -n 's/^[[:space:]]*\[profile[[:space:]][[:space:]]*\([^][:space:]]*\)[[:space:]]*\].*/\1/p' "$config" |
+    grep -v -- "$_AWS_EXPORT_SUFFIX\$"
+  return 0
+}
+
+# _role_completions <posicao> <subcomando> <palavra atual>: o que o Tab oferece, um por linha.
+# A posicao 1 e o subcomando (role <Tab>). Igual para o zsh e o bash; so o registro muda.
+_role_completions() {
+  local position=$1 command=$2 current=$3
+  if [ "$position" -le 1 ]; then
+    printf '%s\n' sso console assume sync cache squads setup status browser notices token doctor preset init granted
+    return 0
+  fi
+  case $command in
+    sso|console)
+      case $current in
+        -*)
+          printf '%s\n' --refresh --inactives --squads
+          [ "$command" = sso ] && printf '%s\n' --no-renew --unset --setup --status ;;
+        *) _role_profile_names ;;
+      esac ;;
+    assume) _role_profile_names ;;
+    cache) [ "$position" -eq 2 ] && printf '%s\n' sempre 10m 30m 1h 12h 24h ;;
+    notices) [ "$position" -eq 2 ] && printf '%s\n' on off ;;
+  esac
+  return 0
+}
+
+if [ -n "${ZSH_VERSION:-}" ]; then
+  _role_complete() {
+    compadd -- $(_role_completions $((CURRENT - 1)) "${words[2]:-}" "$PREFIX")
+  }
+  # O compdef so existe depois do compinit (oh-my-zsh e afins ligam antes do bloco do role init).
+  if type compdef >/dev/null 2>&1; then
+    compdef _role_complete role
+  fi
+else
+  _role_complete() {
+    local IFS=$'\n' current=${COMP_WORDS[COMP_CWORD]}
+    COMPREPLY=($(compgen -W "$(_role_completions "$COMP_CWORD" "${COMP_WORDS[1]:-}" "$current")" -- "$current"))
+  }
+  complete -F _role_complete role 2>/dev/null
+fi
 
 # ---------------------------------------------------------------- antes de cada prompt
 

@@ -24,6 +24,7 @@ ENV_VARS = {
     "root_id": "CONFLUENCE_ROOT_ID",
     "role_section": "ROLEROSTER_ROLE_SECTION",
     "inactive_prefix": "ROLEROSTER_INACTIVE_PREFIX",
+    "sync_cache": "ROLEROSTER_SYNC_CACHE",
 }
 
 GENERIC = {
@@ -33,6 +34,7 @@ GENERIC = {
     "region": "us-east-1",
     "extra_role": "AdministratorAccess",
     "role_section": "Switch Role",
+    "sync_cache": "12h",  # sem resposta (nenhum terminal para perguntar): o role sso busca no Confluence a cada 12 h
 }
 
 

@@ -129,7 +129,7 @@ def split_managed(text):
     if start == -1 and end == -1:
         return text, None
     if start == -1 or end == -1 or end < start:
-        raise ConfluenceError("marcadores do bloco gerado estao corrompidos no config")
+        raise ConfluenceError("marcadores do bloco gerado estão corrompidos no config")
     after = text[end + len(END):]
     return text[:start], after[1:] if after.startswith("\n") else after
 
@@ -262,11 +262,14 @@ class SyncPlan:
         return self.new_text != self.old_text
 
 
-def plan_sync(config_path, source_profile, squad_ids, include_inactive=False):
-    """Le o Confluence e calcula o novo config. Nao grava nada."""
+def plan_sync(config_path, source_profile, squad_ids, include_inactive=False, page_cache=None):
+    """Le o Confluence e calcula o novo config. Nao grava nada.
+
+    `page_cache`: o que as paginas tinham no sync anterior (ver confluence.fetch_candidates); e atualizado no lugar.
+    """
     old_text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
     base, auth = require_config()
-    candidates, stats = fetch_candidates(base, auth, squad_ids, include_inactive)
+    candidates, stats = fetch_candidates(base, auth, squad_ids, include_inactive, page_cache=page_cache)
     wanted = preset_profiles_to_write(old_text, preset.load_installed_profiles())
     reserved = outside_block_names(remove_preset_block(old_text)) | {profile["name"] for profile in wanted}
     selection = select_profiles(candidates, reserved)

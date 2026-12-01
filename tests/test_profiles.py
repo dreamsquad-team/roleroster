@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock  # noqa: E402
@@ -14,6 +15,7 @@ from roleroster import (
     confluence,  # noqa: E402
     onboarding,  # noqa: E402
     profiles,  # noqa: E402
+    synccache,  # noqa: E402
 )
 from roleroster.confluence import ConfluenceAuthError, ConfluenceError  # noqa: E402
 from roleroster.profiles import (  # noqa: E402
@@ -516,6 +518,283 @@ class GrantedOfferTest(unittest.TestCase):
 
     def test_without_a_terminal_nothing_is_offered_because_nobody_could_answer(self):
         self.run_main("sync", None, interactive=False).assert_not_called()
+
+
+class StateCase(unittest.TestCase):
+    """Pasta do roleroster temporaria (estado, .env e cache) e um config com o bloco do Confluence."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.config = self.root / "config"
+        self.config.write_text(CONFIG)
+        self.env_path = self.root / "home" / ".env"
+        self.warnings = []
+        env = {"ROLEROSTER_HOME": str(self.root / "home"), "AWS_CONFIG_FILE": str(self.config),
+               "CONFLUENCE_BASE_URL": "https://acme.atlassian.net", "CONFLUENCE_SQUAD_IDS": "11,22"}
+        for patch in (mock.patch.dict(os.environ, env, clear=True),
+                      mock.patch.object(profiles, "warn", self.warnings.append),
+                      mock.patch.object(confluence, "ENV_PATH", self.env_path)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+
+class SyncCacheTest(StateCase):
+    """role sso e role console chamam `sync --cached`: dentro do tempo do cache o Confluence nao e chamado."""
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(onboarding, "ensure_ready"),
+                      mock.patch.object(profiles.sync, "plan_sync", return_value=FakePlan()),
+                      mock.patch.object(profiles.sync, "write_config")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def sync(self, cached=True, inactives=False):
+        self.warnings.clear()
+        args = argparse.Namespace(aws_config=None, inactives=inactives, cached=cached)
+        return profiles.cmd_sync(args, FakeConsole())
+
+    def fetches(self):
+        return profiles.sync.plan_sync.call_count
+
+    def test_the_first_sync_fetches_and_the_next_one_uses_the_cache(self):
+        self.sync()
+        self.sync()
+        self.assertEqual(self.fetches(), 1)
+        self.assertIn("2 perfis · 2 squads · do cache, atualizado há 0 min (-R busca agora)", self.warnings[0])
+
+    def test_an_explicit_role_sync_or_sso_r_always_fetches(self):
+        self.sync()
+        self.sync(cached=False)
+        self.assertEqual(self.fetches(), 2)
+        self.assertIn("2 perfis · 2 squads", self.warnings[0])
+        self.assertNotIn("cache", self.warnings[0])
+
+    def test_sempre_means_no_cache(self):
+        os.environ["ROLEROSTER_SYNC_CACHE"] = "sempre"
+        self.sync()
+        self.sync()
+        self.assertEqual(self.fetches(), 2)
+
+    def test_the_cache_expires(self):
+        os.environ["ROLEROSTER_SYNC_CACHE"] = "10m"
+        self.sync()
+        with mock.patch.object(synccache.time, "time", return_value=time.time() + 601):
+            self.sync()
+        self.assertEqual(self.fetches(), 2)
+
+    def test_other_squads_or_the_inactives_flag_fetch_again(self):
+        self.sync()
+        self.sync(inactives=True)
+        os.environ["CONFLUENCE_SQUAD_IDS"] = "11"
+        self.sync(inactives=True)
+        self.assertEqual(self.fetches(), 3)
+
+    def test_a_config_without_the_generated_block_fetches_again(self):
+        self.sync()
+        self.config.write_text("[profile meu]\n")
+        self.sync()
+        self.assertEqual(self.fetches(), 2)
+
+    def test_a_failed_fetch_does_not_count_as_a_fresh_sync(self):
+        profiles.sync.plan_sync.side_effect = [ConfluenceError("sem conexão"), FakePlan()]
+        self.sync()
+        self.assertEqual(synccache.load_state()["last"]["result"], "failed")
+        self.sync()
+        self.assertEqual(self.fetches(), 2)
+
+    def test_the_page_cache_goes_to_the_sync_and_is_saved(self):
+        def plan(*args, page_cache):
+            page_cache["101"] = {"version": 3, "profiles": []}
+            return FakePlan()
+
+        profiles.sync.plan_sync.side_effect = plan
+        self.sync(cached=False)
+        context = synccache.context_for("https://acme.atlassian.net", "Switch Role")
+        self.assertEqual(synccache.load_pages(context), {"101": {"version": 3, "profiles": []}})
+
+    def test_a_config_that_cannot_be_written_only_warns(self):
+        profiles.sync.write_config.side_effect = PermissionError(13, "Permission denied")
+        self.assertEqual(self.sync(cached=False), 0)
+        self.assertIn("Sync ignorado, não consegui gravar o config: Permission denied", self.warnings[0])
+
+
+class CacheCommandTest(StateCase):
+    def run_cache(self, value=None, interactive=False):
+        console = FakeConsole(interactive=interactive)
+        return profiles.cmd_cache(argparse.Namespace(value=value), console), console
+
+    def test_a_value_is_saved_in_its_canonical_form(self):
+        code, _ = self.run_cache("60 min")
+        self.assertEqual(code, 0)
+        self.assertIn("ROLEROSTER_SYNC_CACHE=1h", self.env_path.read_text())
+        self.assertIn("a cada 1 h", self.warnings[0])
+
+    def test_an_invalid_value_changes_nothing(self):
+        code, _ = self.run_cache("amanha")
+        self.assertEqual(code, profiles.EXIT_USAGE)
+        self.assertFalse(self.env_path.exists())
+        self.assertIn("Duração inválida", self.warnings[0])
+
+    def test_without_a_value_it_shows_the_current_choice_and_asks_in_a_terminal(self):
+        with mock.patch.object(onboarding, "ask_sync_cache") as ask:
+            self.run_cache()
+            ask.assert_not_called()
+            self.run_cache(interactive=True)
+            ask.assert_called_once()
+        self.assertIn("a cada 12 h", self.warnings[0])
+
+    def test_the_status_says_when_the_last_sync_was(self):
+        self.assertIn("nenhum sync ainda", profiles.cache_status())
+        synccache.remember("k", 3, now=1000)
+        os.environ["ROLEROSTER_SYNC_CACHE"] = "sempre"
+        self.assertIn("último sync há 1 h 00 min; o role sso busca no Confluence a cada uso", profiles.cache_status(now=4600))
+
+    def test_the_status_says_when_the_choice_comes_from_the_preset(self):
+        (self.root / "home").mkdir()
+        (self.root / "home" / "preset.toml").write_text('[confluence]\ncache = "30m"\n')
+        self.assertIn("a cada 30 min, pelo preset", profiles.cache_status())
+
+    def test_role_status_shows_the_sync_line_with_or_without_a_session(self):
+        with mock.patch.object(profiles, "SESSION_FILE", self.root / "nao-existe"):
+            self.assertEqual(profiles.cmd_status(argparse.Namespace()), 1)
+        self.assertTrue(any("Perfis:" in line for line in self.warnings))
+
+
+class RecentProfilesTest(StateCase):
+    def entries(self):
+        return read_entries(CONFIG)
+
+    def test_the_last_ones_used_come_first_in_order_of_use(self):
+        profiles.record_recent("acme-dev")
+        profiles.record_recent("antigo-prod")
+        names = [e["name"] for e in profiles.order_by_recent(self.entries(), profiles.read_recent())]
+        self.assertEqual(names, ["antigo-prod", "acme-dev", "DREAMSQUAD", "acme-prod"])
+
+    def test_the_list_has_no_repeats_and_a_limit(self):
+        for index in range(profiles.MAX_RECENT + 5):
+            profiles.record_recent(f"p{index}")
+        profiles.record_recent("p30")
+        recent = profiles.read_recent()
+        self.assertEqual(len(recent), profiles.MAX_RECENT)
+        self.assertEqual(recent[0], "p30")
+        self.assertEqual(recent.count("p30"), 1)
+
+    def test_previous_is_the_one_before_the_last_and_only_if_it_still_exists(self):
+        self.assertIsNone(profiles.previous_profile(self.entries()))
+        profiles.record_recent("acme-dev")
+        self.assertIsNone(profiles.previous_profile(self.entries()))
+        profiles.record_recent("acme-prod")
+        self.assertEqual(profiles.previous_profile(self.entries()), "acme-dev")
+        profiles.record_recent("sumiu")
+        profiles.record_recent("acme-dev")
+        self.assertIsNone(profiles.previous_profile(self.entries()))  # o anterior (sumiu) saiu do config
+
+
+class PickTest(StateCase):
+    """O pick do role sso: escolhe, lembra o escolhido e nunca devolve um traceback."""
+
+    def pick(self, *terms, inactives=False, list_only=False):
+        out = io.StringIO()
+        args = argparse.Namespace(aws_config=None, terms=list(terms), inactives=inactives, list=list_only)
+        with mock.patch("sys.stdout", out):
+            code = profiles.cmd_pick(args)
+        return code, out.getvalue().strip()
+
+    def no_fzf(self):
+        patch = mock.patch.object(profiles.shutil, "which", return_value=None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_missing_config_is_explained_not_a_traceback(self):
+        self.config.unlink()
+        code, out = self.pick("acme")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("O config da AWS não existe", self.warnings[0])
+        self.assertIn("role sync", self.warnings[0])
+
+    def test_an_exact_name_is_chosen_and_remembered(self):
+        self.assertEqual(self.pick("acme-dev"), (0, "acme-dev"))
+        self.assertEqual(profiles.read_recent(), ["acme-dev"])
+
+    def test_with_output_the_name_goes_to_the_file_and_stdout_stays_free(self):
+        """O PowerShell nao captura o stdout do pick (o seletor precisa do console): o nome volta pelo arquivo."""
+        result = self.root / "escolha.txt"
+
+        def pick_to_file(*terms):
+            out = io.StringIO()
+            args = argparse.Namespace(aws_config=None, terms=list(terms), inactives=False, list=False, output=str(result))
+            with mock.patch("sys.stdout", out):
+                code = profiles.cmd_pick(args)
+            self.assertEqual(out.getvalue(), "")
+            return code, result.read_text(encoding="utf-8")
+
+        self.assertEqual(pick_to_file("acme-dev"), (0, "acme-dev\n"))
+        self.assertEqual(pick_to_file("acme-prod"), (0, "acme-prod\n"))
+        self.assertEqual(pick_to_file("-"), (0, "acme-dev\n"))  # o `role sso -` tambem volta pelo arquivo
+
+    def test_dash_goes_back_to_the_previous_profile(self):
+        self.pick("acme-dev")
+        self.pick("acme-prod")
+        self.assertEqual(self.pick("-"), (0, "acme-dev"))
+        self.assertEqual(self.pick("-"), (0, "acme-prod"))  # como o cd -: alterna entre os dois
+
+    def test_dash_without_a_previous_profile_explains(self):
+        self.assertEqual(self.pick("-"), (1, ""))
+        self.assertIn("Ainda não há um perfil anterior", self.warnings[0])
+
+    def test_without_fzf_a_single_match_is_chosen_directly(self):
+        self.no_fzf()
+        self.assertEqual(self.pick("222222222222"), (0, "acme-dev"))
+
+    def test_without_fzf_and_without_a_terminal_it_falls_back_to_the_granted_picker(self):
+        self.no_fzf()
+        with mock.patch.object(profiles, "terminal_for_picker", return_value=False):
+            self.assertEqual(self.pick("acme")[0], profiles.EXIT_NO_FZF)
+
+    def test_without_fzf_in_a_terminal_our_picker_shows_the_matches(self):
+        self.no_fzf()
+        with mock.patch.object(profiles, "terminal_for_picker", return_value=True), \
+                mock.patch.object(profiles.ui.PromptConsole, "choose_filtered", return_value=1) as picker:
+            self.assertEqual(self.pick("acme"), (0, "acme-dev"))
+        labels = picker.call_args.args[1]
+        self.assertEqual([label.split()[0] for label in labels], ["acme-prod", "acme-dev", "antigo-prod"])  # o role acme-login
+
+    def test_without_fzf_a_picker_that_breaks_or_is_cancelled(self):
+        self.no_fzf()
+        with mock.patch.object(profiles, "terminal_for_picker", return_value=True):
+            with mock.patch.object(profiles.ui.PromptConsole, "choose_filtered", side_effect=RuntimeError("sem console")):
+                self.assertEqual(self.pick("acme")[0], profiles.EXIT_NO_FZF)
+            with mock.patch.object(profiles.ui.PromptConsole, "choose_filtered", side_effect=KeyboardInterrupt):
+                self.assertEqual(self.pick("acme")[0], profiles.EXIT_CANCELLED)
+
+    def test_without_fzf_list_filters_by_every_term(self):
+        self.no_fzf()
+        self.assertEqual(self.pick("acme", "sa-east", list_only=True), (0, "acme-prod"))
+
+    def test_nothing_found_in_the_cache_fetches_and_searches_again(self):
+        self.no_fzf()
+        synccache.note_result("cache")
+
+        def sync(args, console=None):
+            self.assertEqual((args.cached, args.inactives), (False, True))
+            self.config.write_text(CONFIG.replace("[profile acme-dev]", "[profile novo-cliente]"))
+            return 0
+
+        with mock.patch.object(profiles, "cmd_sync", side_effect=sync) as fetched:
+            self.assertEqual(self.pick("novo-cliente", inactives=True), (0, "novo-cliente"))
+        fetched.assert_called_once()
+        self.assertIn("buscando no Confluence", self.warnings[0])
+
+    def test_nothing_found_after_a_real_fetch_is_not_fetched_again(self):
+        self.no_fzf()
+        synccache.note_result("fetch")
+        with mock.patch.object(profiles, "cmd_sync") as fetched:
+            self.assertEqual(self.pick("nao-existe")[0], 1)
+        fetched.assert_not_called()
+        self.assertIn("Nenhum perfil encontrado para: nao-existe (projetos inativos só aparecem com -i)", self.warnings[0])
 
 
 if __name__ == "__main__":

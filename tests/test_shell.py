@@ -220,6 +220,88 @@ class SsoFlagsTest(ShellTestCase):
         self.assertFalse((self.state / "session").exists())  # o console nao cria sessao compartilhada
 
 
+class CacheAndPreviousTest(ShellTestCase):
+    """role sso e role console pedem o sync com cache; -R busca agora; `role sso -` volta ao perfil anterior."""
+
+    def log_profiles(self):
+        """Embrulha a chamada ao roleroster para registrar os argumentos (o roleroster de verdade continua rodando)."""
+        self.profiles_log = Path(self.tmp.name) / "profiles.log"
+        self.env["PROFILES_LOG"] = str(self.profiles_log)
+        if self.is_fish:
+            return "function _aws_profiles; echo \"rr $argv\" >> $PROFILES_LOG; command roleroster $argv; end; "
+        return '_aws_profiles() { echo "rr $*" >> "$PROFILES_LOG"; command roleroster "$@"; }; '
+
+    def syncs(self):
+        return [line for line in self.profiles_log.read_text().splitlines() if line.startswith("rr sync")]
+
+    def test_sso_and_console_use_the_cache_and_refresh_skips_it_without_reaching_assume(self):
+        wrap = self.log_profiles()
+        self.sh(f"{wrap}role sso perfil; role sso -R perfil; role console --refresh perfil")
+        self.assertEqual(self.syncs(), ["rr sync --cached", "rr sync", "rr sync"])
+        self.assertEqual(self.assume_calls(), ["assume perfil", "assume perfil", "assume --bp AWS -c perfil"])
+
+    def test_refresh_keeps_the_other_flags_working(self):
+        wrap = self.log_profiles()
+        self.sh(f"{wrap}role sso -R -i perfil -r us-east-1")
+        self.assertEqual(self.syncs(), ["rr sync --inactives"])
+        self.assertEqual(self.assume_calls(), ["assume perfil -r us-east-1"])
+
+    def test_dash_goes_back_to_the_previous_profile(self):
+        self.config.write_text("[profile perfil]\nregion = us-east-1\n[profile outro]\nregion = us-east-1\n")
+        (self.state / "recent").write_text("outro\nperfil\n")
+        out, _ = self.sh('role sso -; echo "PROFILE=$AWS_PROFILE"')
+        self.assertEqual(self.assume_calls(), ["assume perfil"])
+        self.assertIn("PROFILE=perfil-exported", out)
+        self.assertEqual((self.state / "recent").read_text().splitlines()[0], "perfil")
+
+    def test_dash_without_a_previous_profile_stops_before_assume(self):
+        _, err = self.sh("role sso -")
+        self.assertEqual(self.assume_calls(), [])
+        self.assertIn("Ainda não há um perfil anterior", err)
+
+
+class CompletionTest(ShellTestCase):
+    """O Tab do role: comandos, flags e os nomes dos perfis do config."""
+
+    def test_profile_names_come_from_the_config_without_the_exported_ones(self):
+        self.config.write_text("[profile perfil]\n  [profile outro.x@y ]\n[profile perfil-exported]\n[sso-session s]\n")
+        out, _ = self.sh("_role_profile_names")
+        self.assertEqual(out.split(), ["perfil", "outro.x@y"])
+
+    def test_no_config_means_no_names_and_no_error(self):
+        out, err = self.sh("_role_profile_names", AWS_CONFIG_FILE=str(Path(self.tmp.name) / "nao-existe"))
+        self.assertEqual((out.strip(), err.strip()), ("", ""))
+
+    def test_bash_offers_profiles_after_sso_and_flags_after_a_dash(self):
+        if self.SHELL_NAME != "bash":
+            self.skipTest("o complete -F e do bash")
+        script = ('complete -p role; COMP_WORDS=(role sso pe); COMP_CWORD=2; _role_complete; echo "A=${COMPREPLY[*]}"; '
+                  'COMP_WORDS=(role console --re); COMP_CWORD=2; _role_complete; echo "B=${COMPREPLY[*]}"; '
+                  'COMP_WORDS=(role ca); COMP_CWORD=1; _role_complete; echo "C=${COMPREPLY[*]}"; '
+                  'COMP_WORDS=(role cache 1); COMP_CWORD=2; _role_complete; echo "D=${COMPREPLY[*]}"')
+        out, _ = self.sh(script)
+        self.assertIn("complete -F _role_complete role", out)
+        self.assertIn("A=perfil", out)
+        self.assertIn("B=--refresh", out)
+        self.assertIn("C=cache", out)
+        self.assertIn("D=10m 1h 12h", out)
+
+    def test_zsh_registers_the_completion_when_compinit_is_on(self):
+        if self.SHELL_NAME != "zsh":
+            self.skipTest("o compdef e do zsh")
+        env = {**self.env, "HOME": self.tmp.name}
+        done = self.run_shell(f'autoload -Uz compinit; compinit -u -D; source {SCRIPT}; echo "C=${{_comps[role]}}"', env,
+                              load_script=False)
+        self.assertIn("C=_role_complete", done.stdout)
+
+    def test_fish_offers_the_subcommands_and_the_profiles(self):
+        if not self.is_fish:
+            self.skipTest("o complete do fish")
+        out, _ = self.sh("complete -C 'role ca'; complete -C 'role sso '")
+        self.assertIn("cache", out)
+        self.assertIn("perfil", out)
+
+
 class RenewalNoticesTest(ShellTestCase):
     """`role notices off` esconde so a linha de andamento; falhas e o fim da janela continuam visiveis."""
 

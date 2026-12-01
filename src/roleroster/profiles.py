@@ -1,11 +1,12 @@
 """Comandos de terminal por tras do `role`: sync, squads, setup, status, sessao e busca de perfil.
 
-  roleroster sync [-i]            atualiza o ~/.aws/config com o Confluence
+  roleroster sync [-i] [--cached] atualiza o ~/.aws/config com o Confluence (--cached: respeita o cache)
   roleroster squads               escolhe de quais squads listar os perfis
   roleroster setup                preenche o trecho inicial do config (sso-session e perfil base)
-  roleroster status               mostra ate quando a credencial vale e se renova sozinha
+  roleroster status               mostra ate quando a credencial vale, se renova sozinha e o ultimo sync
+  roleroster cache [duracao]      de quanto em quanto tempo o role sso busca no Confluence
   roleroster session-save P EXP   grava a sessao compartilhada (usado pelo sso e pela renovacao)
-  roleroster pick [termos...]     escolhe um perfil (fzf) e imprime o nome
+  roleroster pick [termos...]     escolhe um perfil (fzf, ou um seletor proprio) e imprime o nome
   roleroster prune-exported [P]   limpa os perfis *-exported do credentials, menos o P
 
 No primeiro uso o `sync` pergunta o que faltar no .env (URL, e-mail, token e
@@ -14,15 +15,21 @@ derruba o comando: se o Confluence falhar, avisa e o config atual continua
 valendo; so cancelar a configuracao (Ctrl-C) interrompe, com saida 130. Os
 avisos vao para o stderr; o stdout fica livre para o nome do perfil escolhido.
 
+O `role sso` e o `role console` chamam `sync --cached`: dentro do tempo do cache (synccache.py) o
+Confluence nao e chamado. O `role sync` explicito, e o `role sso -R`, sempre buscam.
+
 Projetos inativos (paginas dentro de uma pasta "Inativos ...") ficam fora por
 padrao; `sync -i` / `sync --inactives` os traz de volta.
 
-Codigos de saida do `pick`: 0 escolheu, 1 nada encontrado, 130 cancelado,
-3 fzf nao instalado (o shell cai no seletor do Granted).
+O `pick` poe primeiro os perfis usados por ultimo, e `pick -` devolve o anterior ao ultimo
+(o `role sso -`). Se nada combina com a busca e os perfis vieram do cache, ele busca no Confluence
+e procura de novo. Codigos de saida: 0 escolheu, 1 nada encontrado, 130 cancelado,
+3 sem fzf e sem terminal para o seletor proprio (o shell cai no seletor do Granted).
 """
 import argparse
 import contextlib
 import datetime
+import hashlib
 import os
 import re
 import shutil
@@ -33,16 +40,31 @@ import time
 from pathlib import Path
 
 from . import awsconfig as sync
-from . import browsers, confluence, doctor, granted, granted_install, onboarding, paths, preset, settings, ui
+from . import (
+    browsers,
+    confluence,
+    doctor,
+    granted,
+    granted_install,
+    onboarding,
+    paths,
+    preset,
+    settings,
+    synccache,
+    ui,
+)
 from .confluence import ConfluenceAuthError, ConfluenceError
 
 EXPORT_SUFFIX = "-exported"
 SYNC_TIMEOUT = 8  # segundos por requisicao ao Confluence
+EXIT_NOT_FOUND = 1
+EXIT_USAGE = 2
 EXIT_NO_FZF = 3
 EXIT_CANCELLED = 130
 SESSION_FILE = paths.session_file()
 RENEW_WINDOW = 12 * 3600  # a renovacao automatica vale por ate 12 h depois do sso
 DEFAULT_LIFETIME = 3600  # se o assume nao informar a expiracao, assume 1 h
+MAX_RECENT = 20  # perfis usados por ultimo, que o seletor mostra primeiro
 
 ARN_RE = re.compile(r"arn:aws:iam::(\d{12}):role/([\w+=,.@/-]+)")
 HEADING_RE = re.compile(r"^#\s*-{3,}\s*(.*?)\s*-*\s*$")
@@ -92,23 +114,74 @@ def with_token_renewal(console, action, label=None):
         return run()
 
 
+def cache_ttl():
+    """Segundos de cache escolhidos. Um valor estragado no .env vale como o padrao (o `role doctor` avisa)."""
+    return synccache.seconds_or_default(settings.get("sync_cache"))
+
+
+def sync_key(target, squad_ids, include_inactive):
+    """Chave do cache: tudo o que muda o resultado do sync. Mudou algum, o proximo `role sso` busca de novo."""
+    return synccache.make_key(
+        confluence=os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/"),
+        squads=sorted(squad_ids),
+        inactives=bool(include_inactive),
+        base_profile=sync.source_profile(),
+        config=str(Path(target).expanduser().resolve()),
+        role_section=settings.get("role_section"),
+        inactive_prefix=settings.get("inactive_prefix"),
+        preset=hashlib.sha256((preset.installed_text() or "").encode("utf-8")).hexdigest(),
+    )
+
+
+def has_generated_block(target):
+    """O config ainda tem o bloco do Confluence (apagado ou editado fora do roleroster, o cache nao vale)."""
+    try:
+        return sync.BEGIN in Path(target).read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def cache_summary(state, squads, now=None):
+    profiles = state.get("profiles")
+    count = ui.plural(profiles, "perfil", "perfis") if isinstance(profiles, int) else "perfis"
+    age = humanize((now or time.time()) - state["at"])
+    return f"{count} · {ui.plural(squads, 'squad')} · do cache, atualizado há {age} (-R busca agora)"
+
+
 def cmd_sync(args, console=None):
+    """Sync com o Confluence. Com --cached (o `role sso` e o `role console`), dentro do tempo do cache nao busca nada."""
     console = console or ui.make_console()
     confluence.REQUEST_TIMEOUT = SYNC_TIMEOUT
     try:
         onboarding.ensure_ready(console)
         target = config_path(args)
         squad_ids = confluence.parse_ids(os.environ["CONFLUENCE_SQUAD_IDS"])
+        key = sync_key(target, squad_ids, args.inactives)
+        if getattr(args, "cached", False) and has_generated_block(target):
+            state = synccache.fresh(key, cache_ttl())
+            if state:
+                synccache.note_result("cache")
+                warn(ui.note_line(cache_summary(state, len(squad_ids))))
+                return 0
+        context = synccache.context_for(os.environ.get("CONFLUENCE_BASE_URL", "").rstrip("/"), settings.get("role_section"))
+        pages = synccache.load_pages(context)
         plan = with_token_renewal(
             console,
-            lambda: sync.plan_sync(target, sync.source_profile(), squad_ids, args.inactives),
+            lambda: sync.plan_sync(target, sync.source_profile(), squad_ids, args.inactives, page_cache=pages),
             label="Sincronizando com o Confluence",
         )
         if plan.has_changes:
             sync.write_config(target, plan)
     except ConfluenceError as error:
+        synccache.note_result("failed")
         warn(ui.fail_line(f"Sync ignorado, usando o config atual: {error}"))
         return 0
+    except OSError as error:  # gravar o config (permissao, disco cheio): o config atual continua valendo
+        synccache.note_result("failed")
+        warn(ui.fail_line(f"Sync ignorado, não consegui gravar o config: {error.strerror or error}"))
+        return 0
+    synccache.save_pages(context, pages)
+    synccache.remember(key, len(plan.selection.profiles))
     selection = plan.selection
     summary = f"{ui.plural(len(selection.profiles), 'perfil', 'perfis')} · {ui.plural(len(squad_ids), 'squad')}"
     if plan.has_changes:
@@ -222,6 +295,33 @@ def cmd_notices(args):
         warn(ui.ok_line("Avisos de renovação ligados"))
     else:
         warn(ui.ok_line("Avisos de renovação desligados (falhas e o fim da janela de 12 h continuam aparecendo)"))
+    return 0
+
+
+def cache_status(now=None):
+    """Uma linha: quando foi o ultimo sync e de quanto em quanto tempo o `role sso` busca no Confluence."""
+    ttl = cache_ttl()
+    how = "a cada uso (sem cache)" if not ttl else f"a cada {synccache.describe(ttl)}"
+    if not os.environ.get(settings.ENV_VARS["sync_cache"]) and preset.load_installed().get("sync_cache"):
+        how += ", pelo preset"
+    last = synccache.last_fetch()
+    when = "nenhum sync ainda" if last is None else f"último sync há {humanize((now or time.time()) - last)}"
+    return f"Perfis: {when}; o role sso busca no Confluence {how} (role cache muda)"
+
+
+def cmd_cache(args, console=None):
+    """Mostra ou muda de quanto em quanto tempo o `role sso` e o `role console` buscam no Confluence."""
+    console = console or ui.make_console()
+    if args.value:
+        value = synccache.canonical(args.value)
+        if value is None:
+            warn(ui.fail_line(f"Duração inválida: {args.value}. Use sempre, 10m, 30m, 1h, 12h ou 24h (até 24 h)."))
+            return EXIT_USAGE
+        warn(ui.ok_line(onboarding.save_sync_cache(value, confluence.ENV_PATH)))
+        return 0
+    warn(ui.note_line(cache_status()))
+    if console.interactive():
+        onboarding.ask_sync_cache(console, confluence.ENV_PATH)
     return 0
 
 
@@ -342,8 +442,10 @@ def cmd_status(args):
     session = read_session(SESSION_FILE)
     if not session.get("expires"):
         warn(ui.note_line("Nenhuma sessão compartilhada (rode role sso)."))
+        warn(ui.note_line(cache_status()))
         return 1
     warn(ui.ok_line(describe_session(session, int(time.time()))))
+    warn(ui.note_line(cache_status()))
     return 0
 
 
@@ -427,6 +529,49 @@ def exact_match(terms, entries):
     return terms[0] if len(terms) == 1 and any(e["name"] == terms[0] for e in entries) else None
 
 
+# ---------------------------------------------------------------- perfis usados por ultimo
+
+
+def recent_path():
+    return paths.state_dir() / "recent"
+
+
+def read_recent():
+    """Nomes dos perfis escolhidos por ultimo, o mais recente primeiro."""
+    try:
+        lines = recent_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [line.strip() for line in lines if line.strip()]
+
+
+def record_recent(name):
+    """Poe `name` no topo da lista (sem repetir). Sem como gravar, segue sem ela: e so a ordem do seletor."""
+    names = [name] + [other for other in read_recent() if other != name]
+    path = recent_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_private(path, "\n".join(names[:MAX_RECENT]) + "\n")
+    except OSError:
+        pass
+
+
+def order_by_recent(entries, recent):
+    """Os usados por ultimo primeiro, na ordem de uso; o resto segue a ordem do config."""
+    rank = {name: index for index, name in enumerate(recent)}
+    return sorted(entries, key=lambda entry: rank.get(entry["name"], len(rank)))
+
+
+def previous_profile(entries):
+    """O perfil escolhido antes do ultimo (o `role sso -`), se ele ainda esta no config."""
+    recent = read_recent()
+    available = {entry["name"] for entry in entries}
+    return recent[1] if len(recent) > 1 and recent[1] in available else None
+
+
+# ---------------------------------------------------------------- escolha
+
+
 def run_fzf(lines, query, list_only):
     if list_only:
         command = ["fzf", "--ansi", "--filter", query]
@@ -439,26 +584,97 @@ def run_fzf(lines, query, list_only):
     return subprocess.run(command, input="\n".join(lines), stdout=subprocess.PIPE, encoding="utf-8")
 
 
-def cmd_pick(args):
-    entries = read_entries(config_path(args).read_text(encoding="utf-8"))
-    chosen = exact_match(args.terms, entries)
+def filter_entries(entries, terms):
+    """Sem fzf: os perfis cuja linha (nome, titulo, conta, role, regiao) contem todos os termos, sem diferenciar caixa."""
+    lowered = [term.lower() for term in terms]
+    return [entry for entry, line in zip(entries, format_lines(entries), strict=True)
+            if all(term in line.lower() for term in lowered)]
+
+
+def terminal_for_picker():
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def pick_without_fzf(entries, terms, list_only):
+    """Seletor proprio (questionary, com filtro) quando o fzf nao esta instalado, o comum no Windows.
+
+    Devolve (codigo, nomes). Sem terminal, ou se o terminal nao aceitar o seletor, devolve EXIT_NO_FZF e o shell
+    cai no seletor do Granted, como antes.
+    """
+    matching = filter_entries(entries, terms)
+    if not matching:
+        return EXIT_NOT_FOUND, []
+    if list_only:
+        return 0, [entry["name"] for entry in matching]
+    if len(matching) == 1:
+        return 0, [matching[0]["name"]]
+    if not terminal_for_picker():
+        return EXIT_NO_FZF, []
+    try:
+        index = ui.PromptConsole().choose_filtered("Perfil", format_lines(matching))
+    except (KeyboardInterrupt, EOFError):
+        return EXIT_CANCELLED, []
+    except Exception:  # o terminal nao aceitou o prompt_toolkit (console sem suporte): vale o seletor do Granted
+        return EXIT_NO_FZF, []
+    return (0, [matching[index]["name"]]) if index is not None else (EXIT_CANCELLED, [])
+
+
+def choose(path, terms, list_only):
+    """Devolve (codigo, nomes): 0 com o(s) escolhido(s), EXIT_NOT_FOUND, EXIT_CANCELLED ou EXIT_NO_FZF."""
+    entries = order_by_recent(read_entries(path.read_text(encoding="utf-8")), read_recent())
+    chosen = exact_match(terms, entries)
     if chosen:
-        print(chosen)
-        return 0
+        return 0, [chosen]
     if not shutil.which("fzf"):
-        return EXIT_NO_FZF
+        return pick_without_fzf(entries, terms, list_only)
     candidates = format_lines(entries, color=not os.environ.get("NO_COLOR"))
-    result = run_fzf(candidates, " ".join(args.terms), args.list)
+    result = run_fzf(candidates, " ".join(terms), list_only)
     lines = [line for line in result.stdout.splitlines() if line.strip()]
     if result.returncode == 0 and lines:
         names = [line.split(None, 1)[0] for line in lines]
-        print("\n".join(names) if args.list else names[0])
+        return 0, names if list_only else names[:1]
+    return (EXIT_NOT_FOUND, []) if result.returncode == 1 else (EXIT_CANCELLED, [])
+
+
+def emit(args, names):
+    """Entrega o(s) nome(s) escolhido(s): no stdout, ou no arquivo de --output.
+
+    O PowerShell usa o --output: se ele capturasse o stdout, o seletor (fzf ou o proprio) ficaria sem o console,
+    porque no Windows o desenho na tela passa pelo handle do stdout.
+    """
+    output = getattr(args, "output", None)
+    if output:
+        Path(output).write_text("\n".join(names) + "\n", encoding="utf-8")
+    else:
+        print("\n".join(names))
+
+
+def cmd_pick(args):
+    path = config_path(args)
+    if not path.exists():
+        warn(ui.fail_line(f"O config da AWS não existe: {onboarding.tilde(path)}. Rode role sync para criá-lo."))
+        return EXIT_NOT_FOUND
+    if args.terms == ["-"]:
+        previous = previous_profile(read_entries(path.read_text(encoding="utf-8")))
+        if not previous:
+            warn(ui.note_line("Ainda não há um perfil anterior (role sso - alterna entre os dois últimos)."))
+            return EXIT_NOT_FOUND
+        record_recent(previous)
+        emit(args, [previous])
         return 0
-    if result.returncode == 1:
-        hint = "" if args.inactives else " (projetos inativos so aparecem com -i)"
-        warn(f"nenhum perfil encontrado para: {' '.join(args.terms)}{hint}")
-        return 1
-    return EXIT_CANCELLED
+    code, names = choose(path, args.terms, args.list)
+    if code == EXIT_NOT_FOUND and not args.list and synccache.served_from_cache():
+        warn(ui.note_line("Nada encontrado nos perfis do cache; buscando no Confluence."))
+        cmd_sync(argparse.Namespace(aws_config=args.aws_config, inactives=args.inactives, cached=False))
+        code, names = choose(path, args.terms, args.list)
+    if code == 0:
+        if not args.list:
+            record_recent(names[0])
+        emit(args, names)
+    elif code == EXIT_NOT_FOUND:
+        hint = "" if args.inactives else " (projetos inativos só aparecem com -i)"
+        warn(ui.note_line(f"Nenhum perfil encontrado para: {' '.join(args.terms)}{hint}"))
+    return code
 
 
 # ---------------------------------------------------------------- prune
@@ -506,17 +722,22 @@ def cmd_prune(args):
 
 def build_parser():
     parser = argparse.ArgumentParser(prog="roleroster", description=__doc__.splitlines()[0])
-    parser.add_argument("--aws-config", help="padrao: AWS_CONFIG_FILE ou ~/.aws/config")
+    parser.add_argument("--aws-config", help="padrão: AWS_CONFIG_FILE ou ~/.aws/config")
     commands = parser.add_subparsers(dest="command", required=True)
 
     inactives_help = "inclui os projetos inativos (por padrao ficam de fora)"
     sync_parser = commands.add_parser("sync")
     sync_parser.add_argument("-i", "--inactives", action="store_true", help=inactives_help)
+    sync_parser.add_argument("--cached", action="store_true",
+                             help="dentro do tempo do cache não busca (o role sso e o role console passam isto)")
     sync_parser.set_defaults(run=cmd_sync)
+    cache_parser = commands.add_parser("cache")
+    cache_parser.add_argument("value", nargs="?", help="sempre, 10m, 30m, 1h, 12h ou 24h")
+    cache_parser.set_defaults(run=cmd_cache)
 
     commands.add_parser("squads").set_defaults(run=cmd_squads)
     setup_parser = commands.add_parser("setup")
-    setup_parser.add_argument("-a", "--advanced", action="store_true", help="pergunta tambem os valores que usam o padrao")
+    setup_parser.add_argument("-a", "--advanced", action="store_true", help="pergunta também os valores que usam o padrão")
     setup_parser.set_defaults(run=cmd_setup)
     commands.add_parser("status").set_defaults(run=cmd_status)
     commands.add_parser("browser").set_defaults(run=cmd_browser)
@@ -544,14 +765,16 @@ def build_parser():
     save.set_defaults(run=cmd_session_save)
 
     pick = commands.add_parser("pick")
-    pick.add_argument("--inactives", action="store_true", help="so muda a dica quando nada e encontrado")
+    pick.add_argument("--inactives", action="store_true",
+                      help="muda a dica quando nada e encontrado e vale para a nova busca no Confluence")
     pick.add_argument("terms", nargs="*")
-    pick.add_argument("--list", action="store_true", help="so lista os que combinam, sem tela")
+    pick.add_argument("--list", action="store_true", help="só lista os que combinam, sem tela")
+    pick.add_argument("--output", help="grava o nome escolhido neste arquivo em vez do stdout (o PowerShell usa)")
     pick.set_defaults(run=cmd_pick)
 
     prune = commands.add_parser("prune-exported")
     prune.add_argument("keep", nargs="?", default="")
-    prune.add_argument("--credentials", help="padrao: AWS_SHARED_CREDENTIALS_FILE ou ~/.aws/credentials")
+    prune.add_argument("--credentials", help="padrão: AWS_SHARED_CREDENTIALS_FILE ou ~/.aws/credentials")
     prune.set_defaults(run=cmd_prune)
     return parser
 

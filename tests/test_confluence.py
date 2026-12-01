@@ -1,5 +1,8 @@
+import http.client
 import io
 import os
+import socket
+import ssl
 import tempfile
 import unittest
 import urllib.error
@@ -268,7 +271,7 @@ def listing(page_id, title, *ancestors):
     return {"id": page_id, "title": title, "version": {"number": 1}, "ancestors": [{"title": t} for t in ancestors]}
 
 
-class FetchCandidatesTest(unittest.TestCase):
+class FetchCase(unittest.TestCase):
     """Duas fases: lista sem corpo, depois baixa o corpo so do que interessa."""
 
     def setUp(self):
@@ -297,6 +300,8 @@ class FetchCandidatesTest(unittest.TestCase):
     def bodies_requested(self):
         return [cql for cql, expand in self.calls if expand == "body.storage"]
 
+
+class FetchCandidatesTest(FetchCase):
     def test_inactive_pages_are_listed_but_their_bodies_are_never_downloaded(self):
         candidates, stats = fetch_candidates("b", "a", ["11", "22"])
         self.assertEqual({c["page_id"] for c in candidates}, {"1"})
@@ -326,6 +331,52 @@ class FetchCandidatesTest(unittest.TestCase):
         fetch_candidates("b", "a", ["11; DROP", "22"])
         self.assertEqual(self.calls[0][0], "type = page and ancestor in (22)")
 
+    def test_the_settings_are_read_once_per_sync_and_not_once_per_page(self):
+        self.pages = [listing(str(n), f"P{n}", "Squad A") for n in range(1, 31)]
+        with mock.patch.object(confluence, "inactive_re", wraps=confluence.inactive_re) as inactive, \
+                mock.patch.object(confluence, "role_section_re", wraps=confluence.role_section_re) as section:
+            fetch_candidates("b", "a", ["11"])
+        self.assertEqual((inactive.call_count, section.call_count), (1, 1))
+
+
+class PageCacheTest(FetchCase):
+    """Com o cache das paginas, so o corpo das que mudaram de versao e baixado de novo."""
+
+    def test_unchanged_pages_are_not_downloaded_again_and_give_the_same_profiles(self):
+        cache = {}
+        first, _ = fetch_candidates("b", "a", ["11", "22"], page_cache=cache)
+        self.calls.clear()
+        second, stats = fetch_candidates("b", "a", ["11", "22"], page_cache=cache)
+        self.assertEqual(self.bodies_requested(), [])
+        self.assertEqual(second, first)
+        self.assertEqual((stats["reused"], stats["scanned"]), (1, 1))
+
+    def test_only_the_page_with_a_new_version_is_downloaded(self):
+        self.pages = [listing(str(n), f"P{n}", "Squad A") for n in range(1, 4)]
+        cache = {}
+        fetch_candidates("b", "a", ["11"], page_cache=cache)
+        self.pages[1]["version"]["number"] = 2
+        self.calls.clear()
+        fetch_candidates("b", "a", ["11"], page_cache=cache)
+        self.assertEqual(self.bodies_requested(), ["type = page and id in (2)"])
+        self.assertEqual(cache["2"]["version"], 2)
+
+    def test_a_page_that_left_the_squads_leaves_the_cache(self):
+        cache = {}
+        fetch_candidates("b", "a", ["11", "22"], include_inactive=True, page_cache=cache)
+        self.assertEqual(set(cache), {"1", "2", "3"})
+        self.pages = self.pages[:1]
+        fetch_candidates("b", "a", ["11", "22"], page_cache=cache)
+        self.assertEqual(set(cache), {"1"})
+
+    def test_inactive_pages_keep_their_entry_for_the_next_sync_with_i(self):
+        cache = {}
+        fetch_candidates("b", "a", ["11", "22"], include_inactive=True, page_cache=cache)
+        fetch_candidates("b", "a", ["11", "22"], page_cache=cache)  # sem -i: os inativos nem sao lidos
+        self.calls.clear()
+        fetch_candidates("b", "a", ["11", "22"], include_inactive=True, page_cache=cache)
+        self.assertEqual(self.bodies_requested(), [])
+
 
 class ListFoldersTest(unittest.TestCase):
     def test_returns_only_id_and_title_sorted_by_name(self):
@@ -338,7 +389,7 @@ class ListFoldersTest(unittest.TestCase):
         self.assertEqual(search.call_args.args[2], "parent = 100200 and type = folder")
 
 
-class ApiErrorsTest(unittest.TestCase):
+class ApiCase(unittest.TestCase):
     URL = "https://x.atlassian.net/wiki/rest/api/content/search?cql=a"
 
     def http_error(self, code):
@@ -360,6 +411,8 @@ class ApiErrorsTest(unittest.TestCase):
                 error.calls = opened.call_count
                 raise
 
+
+class ApiErrorsTest(ApiCase):
     def test_401_is_an_auth_error_so_the_token_can_be_renewed(self):
         with self.assertRaises(ConfluenceAuthError):
             self.call(self.http_error(401))
@@ -374,7 +427,7 @@ class ApiErrorsTest(unittest.TestCase):
         with self.assertRaises(ConfluenceError) as raised:
             self.call(self.http_error(403), self.ok())
         self.assertNotIsInstance(raised.exception, ConfluenceAuthError)
-        self.assertIn("permissao", str(raised.exception))
+        self.assertIn("permissão", str(raised.exception))
 
     def test_403_on_the_credentials_check_itself_needs_no_second_probe(self):
         with self.assertRaises(ConfluenceAuthError) as raised:
@@ -391,6 +444,84 @@ class ApiErrorsTest(unittest.TestCase):
             with self.assertRaises(ConfluenceError) as raised:
                 self.call(error)
             self.assertNotIsInstance(raised.exception, ConfluenceAuthError)
+
+
+class BrokenResponsesTest(ApiCase):
+    """Respostas que nao sao do Confluence (proxy, portal de login da rede, conexao cortada) viram ConfluenceError:
+    o sync avisa e segue com o config atual, em vez de um traceback no meio do role sso."""
+
+    def response(self, body=b"{}", error=None):
+        response = mock.MagicMock()
+        read = response.__enter__.return_value.read
+        if error:
+            read.side_effect = error
+        else:
+            read.return_value = body
+        return response
+
+    def setUp(self):
+        patch = mock.patch.object(confluence.time, "sleep")
+        self.sleep = patch.start()
+        self.addCleanup(patch.stop)
+
+    def message(self, *outcomes):
+        with self.assertRaises(ConfluenceError) as raised:
+            self.call(*outcomes)
+        self.assertNotIsInstance(raised.exception, ConfluenceAuthError)
+        return str(raised.exception)
+
+    def test_an_html_page_instead_of_json(self):
+        self.assertIn("não é JSON", self.message(self.response(b"<html>Faca login na rede</html>")))
+
+    def test_a_connection_cut_in_the_middle_of_the_answer(self):
+        for error in (http.client.IncompleteRead(b"{"), ConnectionResetError(54, "reset"), http.client.RemoteDisconnected("x")):
+            self.assertIn("a conexão caiu", self.message(self.response(error=error)))
+
+    def test_the_cause_of_a_network_failure_is_named(self):
+        cases = (
+            (ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED"), "SSL_CERT_FILE"),
+            (socket.gaierror(8, "nodename nor servname provided"), "endereço não encontrado"),
+            (ConnectionRefusedError(61, "refused"), "conexão recusada"),
+            (TimeoutError("timed out"), "sem resposta em"),
+            ("Tunnel connection failed: 407 Proxy Authentication Required", "407"),
+        )
+        for reason, expected in cases:
+            self.assertIn(expected, self.message(urllib.error.URLError(reason)), reason)
+
+    def test_a_rate_limit_is_retried_after_the_wait_the_server_asks_for(self):
+        limited = urllib.error.HTTPError("u", 429, "m", {"Retry-After": "2"}, io.BytesIO(b""))
+        self.assertEqual(self.call(limited, self.response(b'{"ok": 1}')), ({"ok": 1}, 2))
+        self.sleep.assert_called_once_with(2)
+
+    def test_a_passing_server_error_is_retried_with_a_short_backoff(self):
+        result = self.call(self.http_error(503), self.http_error(502), self.response(b"[]"))
+        self.assertEqual(result, ([], 3))
+        self.assertEqual([c.args[0] for c in self.sleep.call_args_list], list(confluence.RETRY_BACKOFF))
+
+    def test_the_retries_stop_after_the_limit(self):
+        errors = [self.http_error(503) for _ in range(confluence.MAX_RETRIES + 1)]
+        with self.assertRaises(ConfluenceError) as raised:
+            self.call(*errors)
+        self.assertEqual(raised.exception.calls, confluence.MAX_RETRIES + 1)
+        self.assertIn("HTTP 503", str(raised.exception))
+
+    def test_a_long_wait_is_not_worth_it_with_someone_at_the_terminal(self):
+        limited = urllib.error.HTTPError("u", 429, "m", {"Retry-After": "120"}, io.BytesIO(b""))
+        self.addCleanup(limited.close)
+        self.assertIn("limitou as requisições", self.message(limited))
+        self.sleep.assert_not_called()
+
+    def test_a_search_without_the_list_of_results(self):
+        with mock.patch.object(confluence, "api_get", return_value={"message": "outra coisa"}):
+            with self.assertRaises(ConfluenceError) as raised:
+                list(confluence.search_pages("https://x", "a", "type = page"))
+        self.assertIn("results", str(raised.exception))
+
+    def test_a_page_without_the_expected_fields(self):
+        with mock.patch.object(confluence, "search_pages", return_value=iter([{"id": "1", "title": "sem versao"}])):
+            with self.assertRaises(ConfluenceError) as raised:
+                fetch_candidates("b", "a", ["11"])
+        self.assertIn("version", str(raised.exception))
 
 
 if __name__ == "__main__":

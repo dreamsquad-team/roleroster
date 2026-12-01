@@ -292,7 +292,7 @@ def build_parser():
     parser.add_argument("-s", "--shell", choices=SHELLS, help="zsh, bash, fish ou powershell (padrão: o shell atual, $SHELL)")
     parser.add_argument(
         "-r", "--rc",
-        help="arquivo de configuracao do shell (padrao: ~/.zshrc, ~/.bash_profile no macOS, ~/.bashrc no Linux "
+        help="arquivo de configuração do shell (padrão: ~/.zshrc, ~/.bash_profile no macOS, ~/.bashrc no Linux "
              "ou o perfil do PowerShell)",
     )
     parser.add_argument("-p", "--preset", help="instala antes o preset da empresa (caminho, URL https ou repo.git#arquivo)")
@@ -311,7 +311,7 @@ def main(argv):
     args = build_parser().parse_args(argv)
     shell = args.shell or detect_shell()
     if shell not in SHELLS:
-        print(f"role init: shell '{shell}' ainda nao e suportado (suportado: {', '.join(SHELLS)}).", file=sys.stderr)
+        print(f"role init: shell '{shell}' ainda não é suportado (suportados: {', '.join(SHELLS)}).", file=sys.stderr)
         return 2
     if paths.is_windows() and shell != "powershell":
         print("role init: no Windows o roleroster funciona no PowerShell (use role init --shell powershell).", file=sys.stderr)
@@ -354,7 +354,7 @@ def main(argv):
             written.append(rc)
     names = ", ".join(tilde(rc) for rc in rcs)
     if not written:
-        print(f"role init: {names} ja estava em dia.")
+        print(f"role init: {names} já estava em dia.")
         return 0
     done = ", ".join(tilde(rc) for rc in written)
     if os.environ.get(LOADED_VAR):
@@ -372,7 +372,7 @@ def uninstall(args, rcs, shell="zsh"):
         if new_text != text:
             changed.append((rc, new_text))
     if args.dry_run:
-        print("role init: o bloco seria removido." if changed else "role init: nao ha bloco para remover.")
+        print("role init: o bloco seria removido." if changed else "role init: não há bloco para remover.")
         return 0
     for rc, new_text in changed:
         write_text(rc, new_text, script_encoding(shell))

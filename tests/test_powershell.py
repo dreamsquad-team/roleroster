@@ -255,6 +255,45 @@ class ShortFlagsTest(PowerShellTestCase):
         self.assertEqual(text.count("terminal"), 3)
 
 
+class CacheAndPreviousTest(PowerShellTestCase):
+    """role sso e role console pedem o sync com cache; -R busca agora; `role sso -` volta ao perfil anterior."""
+
+    WRAP = ("function global:_AwsProfiles { Add-Content -LiteralPath $env:PROFILES_LOG -Value ('rr ' + ($args -join ' ')); "
+            "& (_RoleBin) @args }\n")
+
+    def log_profiles(self):
+        self.profiles_log = self.root / "profiles.log"
+        self.env["PROFILES_LOG"] = str(self.profiles_log)
+        return self.WRAP
+
+    def syncs(self):
+        return [line for line in self.profiles_log.read_text().splitlines() if line.startswith("rr sync")]
+
+    def test_sso_and_console_use_the_cache_and_refresh_skips_it_without_reaching_assume(self):
+        wrap = self.log_profiles()
+        self.ps(f"{wrap}role sso perfil; role sso -R perfil; role console --refresh perfil")
+        self.assertEqual(self.syncs(), ["rr sync --cached", "rr sync", "rr sync"])
+        self.assertEqual(self.assume_calls(), ["assume perfil", "assume perfil", "assume --bp AWS -c perfil"])
+
+    def test_our_capital_short_flags_never_swallow_the_lowercase_ones_of_assume(self):
+        """O PowerShell ignora a caixa por padrao: -s (servico), -r (regiao), -t e -u do assume nao sao -S, -R, -T e -U."""
+        wrap = self.log_profiles()
+        self.ps(f"{wrap}role console perfil -s ec2 -r us-west-2")
+        self.assertEqual(self.syncs(), ["rr sync --cached"])
+        self.assertEqual(self.assume_calls(), ["assume --bp AWS -c perfil -s ec2 -r us-west-2"])
+
+    def test_dash_goes_back_to_the_previous_profile(self):
+        self.config.write_text("[profile perfil]\nregion = us-east-1\n[profile outro]\nregion = us-east-1\n")
+        (self.state / "recent").write_text("outro\nperfil\n")
+        out, _ = self.ps('role sso -; Write-Output "PROFILE=$env:AWS_PROFILE"')
+        self.assertEqual(self.assume_calls(), ["assume perfil"])
+        self.assertIn("PROFILE=perfil-exported", out)
+
+    def test_dash_without_a_previous_profile_stops_before_assume(self):
+        self.assertIn("Ainda não há um perfil anterior", self.messages("role sso -"))
+        self.assertEqual(self.assume_calls(), [])
+
+
 class RenewalNoticesTest(PowerShellTestCase):
     """`role notices off` esconde so a linha de andamento; falhas e o fim da janela continuam visiveis."""
 
