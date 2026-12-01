@@ -4,6 +4,8 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.4.0] - 2026-12-01
+
 ### Alterado
 - As abreviações do roleroster no `role sso`, no `role console` e no `role sync` são todas maiúsculas: `-I` (inclui os inativos) e `-N` (não renova) se juntam a `-R`, `-S`, `-U`, `-B` e `-T`. As minúsculas ficam para o `assume` do Granted, que recebe tudo o que não é do roleroster (`-r` região, `-s` serviço, `-t` terminal, `-u` URL). O `-i` e o `-n` continuam valendo até a 2.0, sem aparecer na ajuda.
 - `role cache` virou `role cache-time`, e o `role cache` volta a ser só o do Granted. O `role cache <duração>` da 1.3.0 continua funcionando até a 2.0.
