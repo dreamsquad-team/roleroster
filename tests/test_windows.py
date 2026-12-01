@@ -394,7 +394,7 @@ class PowerShellInitTest(TempDirTestCase):
         before = [p.read_bytes() for p in self.profiles]
         code, text = self.run_init()
         self.assertEqual((code, [p.read_bytes() for p in self.profiles]), (0, before))
-        self.assertIn("ja estava em dia", text)
+        self.assertIn("já estava em dia", text)
 
     def test_what_was_already_in_the_profile_is_kept_even_in_ansi(self):
         self.profiles[0].parent.mkdir(parents=True)

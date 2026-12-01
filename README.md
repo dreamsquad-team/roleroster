@@ -25,7 +25,7 @@ O resto deste documento traz cada passo com as variações por sistema e por for
 | Python 3.11 ou superior | sim | o `uv` baixa o Python sozinho se faltar |
 | Granted 0.40 | sim | o `role init` instala, com a sua confirmação. Veja a seção Instalar o Granted |
 | Token de API do Atlassian | sim | o roleroster abre a página para gerar e guarda o token no cofre do sistema |
-| fzf | não | melhora a busca de perfis. Sem ele, a busca usa o seletor do Granted |
+| fzf | não | melhora a busca de perfis. Sem ele, o roleroster usa um seletor próprio, com filtro |
 | AWS CLI | não | o roleroster não a usa. Você a usa depois do login, com os perfis que ele criou. O `role init` oferece instalar |
 
 O comando `role doctor` confere tudo isso e mostra o que falta.
@@ -167,7 +167,7 @@ No Linux, siga o [guia da AWS](https://docs.aws.amazon.com/cli/latest/userguide/
 
 ## Instalar o fzf (opcional)
 
-O fzf melhora a busca de perfis. Sem ele, a busca usa o seletor do Granted.
+O fzf melhora a busca de perfis. Sem ele, o roleroster mostra um seletor próprio: digitar filtra, as setas escolhem e Enter confirma.
 
 ```sh
 brew install fzf             # macOS
@@ -198,9 +198,11 @@ Use `--shell bash`, `--shell zsh` ou `--shell fish` para escolher, `--rc <arquiv
 role sso
 ```
 
-Na primeira vez o roleroster conduz a configuração em 5 passos e leva cerca de 2 minutos: onde gravar os perfis, acesso SSO, navegador, Confluence e squads. Ele só pergunta o que não dá para adivinhar. Os arquivos da AWS ficam isolados (`config_roleroster` e `credentials_roleroster`) a menos que você escolha outros. Para mudar valores que usam o padrão, rode `role setup --advanced`.
+Na primeira vez o roleroster conduz a configuração em 6 passos e leva cerca de 2 minutos: onde gravar os perfis, acesso SSO, navegador, Confluence, squads e de quanto em quanto tempo buscar no Confluence. Ele só pergunta o que não dá para adivinhar. Os arquivos da AWS ficam isolados (`config_roleroster` e `credentials_roleroster`) a menos que você escolha outros. Para mudar valores que usam o padrão, rode `role setup --advanced`.
 
 Os comandos `sso`, `console` e `assume` mudam o terminal atual, por isso vivem numa função de shell. Eles só existem depois do `role init` e de um terminal novo.
+
+No zsh, no bash e no fish, o Tab completa os comandos, as flags e os nomes dos perfis (`role sso acm<Tab>`). No zsh isso depende do `compinit`, que o oh-my-zsh e afins já ligam. No PowerShell ainda não há Tab.
 
 ## No Windows
 
@@ -236,7 +238,7 @@ role preset --update                                      # busca de novo, da or
 role preset -r                                            # remove
 ```
 
-O preset define só URLs, nomes e as convenções das páginas do Confluence, como o título da seção com os perfis e o prefixo das pastas de projetos inativos. Ele também pode trazer perfis SSO diretos, como Sandbox e Production, com uma seção `[[aws.profiles]]` por perfil (`name`, `account_id`, `role` e, opcional, `region`). Esses perfis entram num bloco próprio do arquivo de config da AWS, que o sync reescreve a cada uso a partir da cópia do preset instalada na máquina. O roleroster guarda a origem do preset, e `role preset --update` busca de novo dela, mostra as linhas que mudaram e pede confirmação (se nada mudou, não pergunta nada). Depois disso o perfil aparece no `role sso` seguinte. Um perfil escrito à mão com o mesmo nome vence. O roleroster mostra o conteúdo e pede confirmação antes de instalar, e `--yes` pula a pergunta. Instale só presets que a sua empresa publicou.
+O preset define só URLs, nomes e as convenções das páginas do Confluence, como o título da seção com os perfis, o prefixo das pastas de projetos inativos e o tempo do cache do Confluence (`cache = "12h"`, que dispensa a pergunta). Ele também pode trazer perfis SSO diretos, como Sandbox e Production, com uma seção `[[aws.profiles]]` por perfil (`name`, `account_id`, `role` e, opcional, `region`). Esses perfis entram num bloco próprio do arquivo de config da AWS, que o sync reescreve a cada uso a partir da cópia do preset instalada na máquina. O roleroster guarda a origem do preset, e `role preset --update` busca de novo dela, mostra as linhas que mudaram e pede confirmação (se nada mudou, não pergunta nada). Depois disso o perfil aparece no `role sso` seguinte. Um perfil escrito à mão com o mesmo nome vence. O roleroster mostra o conteúdo e pede confirmação antes de instalar, e `--yes` pula a pergunta. Instale só presets que a sua empresa publicou.
 
 Num repositório privado, use a forma `repo.git#arquivo` (ou `repo.git#arquivo@ref`, com uma branch ou tag). O roleroster roda `git clone --depth 1` com o git da sua máquina, então vale o acesso que o seu git já tem (chave SSH, keychain ou Git Credential Manager), sem `gh` e sem token no roleroster. O clone é temporário, fora das suas pastas: se você escolhe a chave SSH por pasta (`includeIf "gitdir:..."` no `~/.gitconfig`), essa regra não vale para ele, e o jeito é um alias de host no `~/.ssh/config` ou `GIT_SSH_COMMAND="ssh -i ~/.ssh/minha_chave -o IdentitiesOnly=yes" role preset ...`. Só `https` e `ssh` são aceitos, o clone é descartado depois da leitura, e o arquivo tem o limite de 64 KB. O que você responde no onboarding vale mais do que o preset.
 
@@ -245,13 +247,31 @@ Num repositório privado, use a forma `repo.git#arquivo` (ou `repo.git#arquivo@r
 ```
 role sso [termos]       sincroniza, escolhe o perfil com busca e assume (renova sozinho por até 12 h)
 role console [termos]   sincroniza, escolhe o perfil com busca e abre o console
+role sso -              volta ao perfil usado antes do último (também no console)
 role assume <perfil>    o assume do Granted, neste terminal
-role sync | squads | setup | status | browser | token | notices | doctor | preset | init
+role sync | cache | squads | setup | status | browser | token | notices | doctor | preset | init
 role granted <comando>  qualquer comando do Granted; o que não for do roleroster também vai para ele
 role -h
 ```
 
-`sso` e `console` aceitam `-i` (inclui projetos inativos). `sso` aceita ainda `--no-renew` e `--unset`.
+`sso` e `console` aceitam `-R` (busca no Confluence agora, sem o cache) e `-i` (inclui projetos inativos). `sso` aceita ainda `--no-renew` e `--unset`.
+
+Na busca, os perfis usados por último aparecem primeiro. `role sso -` alterna entre os dois últimos, como o `cd -`.
+
+### Cache do Confluence
+
+O `role sso` e o `role console` não buscam no Confluence a cada uso. Dentro do tempo escolhido, eles usam os perfis já gravados no config e o comando começa na hora, inclusive sem rede. Depois desse tempo, o sync baixa só as páginas que mudaram desde a última leitura.
+
+```sh
+role cache            # mostra o tempo atual e deixa escolher outro
+role cache 1h         # sempre, 10m, 30m, 1h, 12h ou 24h (até 24 h)
+role sso -R           # busca agora, sem o cache (também no role console)
+role sync             # busca agora, sempre
+```
+
+A primeira configuração pergunta o tempo, e o padrão é 12 h. `sempre` desliga o cache. Se a busca não encontra o perfil que você digitou e os perfis vieram do cache, o roleroster busca no Confluence e procura de novo, então um cliente novo aparece sem `-R`. Mudar os squads, o preset ou o perfil base, ou usar `-i`, também faz a busca seguinte ir ao Confluence. O `role status` mostra quando foi o último sync.
+
+O `role cache list` e o `role cache clear` continuam sendo os do Granted (as credenciais guardadas por ele). Para eles, `role granted cache` também funciona.
 
 ### Token do Confluence
 
@@ -273,7 +293,7 @@ Na primeira configuração, ou depois com `role browser`, você escolhe o navega
 | Visitante | cada `role console` abre uma janela isolada, num diretório de dados descartável. Não cria perfil, e várias contas ficam abertas ao mesmo tempo. Só Chrome, Brave, Edge e Chromium |
 | Um perfil por conta | o padrão do Granted, que cria um perfil do navegador para cada conta |
 
-O Firefox ignora o modo. O Granted abre cada conta num container e precisa da [extensão do Granted](https://addons.mozilla.org/en-GB/firefox/addon/granted). As janelas do modo visitante ficam em `ROLEROSTER_HOME/browser`, e as com mais de 2 dias são apagadas na próxima abertura.
+O Firefox ignora o modo. O Granted abre cada conta num container e precisa da [extensão do Granted](https://addons.mozilla.org/en-GB/firefox/addon/granted). As janelas do modo visitante ficam em `ROLEROSTER_HOME/browser`. A pasta de dados de uma janela é apagada na abertura seguinte, quando nenhum processo a usa há 5 minutos. Uma janela ainda aberta nunca perde a pasta.
 
 ## Onde ficam os arquivos
 
@@ -283,7 +303,7 @@ Tudo fica em `ROLEROSTER_HOME`, que por padrão é `~/.config/roleroster` (ou `$
 |---|---|
 | `.env` | URL, e-mail e squads do Confluence, e o token se não houver cofre (permissão 600) |
 | `preset.toml` | o preset da empresa, se você instalou um |
-| `state/` | sessão compartilhada entre terminais |
+| `state/` | sessão compartilhada entre terminais, cache do sync (`sync.json`, `pages.json`) e os perfis usados por último |
 | `shell/` | script que o `role init` liga no rc do shell |
 | `browser/` | janelas do modo visitante |
 
@@ -315,6 +335,10 @@ O roleroster não remove o Granted nem a AWS CLI. Para o Granted instalado por e
 `role sso precisa do shell do roleroster`. O terminal onde você rodou ainda não carregou o bloco do `role init`. Abra um terminal novo ou rode `source ~/.zshrc` (`source ~/.bash_profile` no bash do macOS, `source ~/.config/fish/config.fish` no fish). Se você usa um terminal que restaura a sessão, abra uma aba criada depois do `role init`.
 
 `O Confluence recusou o token`. Confira o e-mail da conta Atlassian e se o token foi copiado inteiro. O token novo se gera em https://id.atlassian.com/manage-profile/security/api-tokens, com "Create API token" e sem scopes.
+
+`sem conexão com o Confluence: certificado do servidor não confiável`. A rede inspeciona o TLS (proxy corporativo) e o Python não conhece o certificado da empresa. Exporte `SSL_CERT_FILE` com o caminho do certificado raiz da empresa (em PEM) no rc do shell, ou peça o arquivo ao TI.
+
+Um perfil novo do Confluence não aparece. Rode `role sso -R` (ou `role sync`) para buscar agora. Se você digitou o nome e ele não estava no cache, o roleroster já busca sozinho.
 
 `Granted não está instalado`. Rode `role init` (ou `role doctor --fix`) para instalar, ou veja a seção Instalar o Granted à mão. Se o `role doctor` achar o Granted mas o `granted` não abre no terminal, falta `~/.local/bin` no `PATH`. Acrescente `export PATH="$PATH:$HOME/.local/bin"` ao rc do shell.
 

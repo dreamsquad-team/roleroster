@@ -52,6 +52,20 @@ class ParseTest(unittest.TestCase):
         parsed = preset.parse('[aws]\nfuturo = "x"\n[outra]\na = "b"\n')
         self.assertEqual(sorted(parsed["ignored"]), ["aws.futuro", "outra"])
 
+    def test_the_company_can_choose_the_confluence_cache(self):
+        self.assertEqual(preset.parse('[confluence]\ncache = "60 min"\n')["values"], {"sync_cache": "1h"})
+        self.assertEqual(preset.parse('[confluence]\ncache = "sempre"\n')["values"], {"sync_cache": "sempre"})
+        for bad in ("amanha", "48h"):
+            with self.assertRaises(preset.PresetError) as raised:
+                preset.parse(f'[confluence]\ncache = "{bad}"\n')
+            self.assertIn("confluence.cache", str(raised.exception))
+
+    def test_the_cache_is_shown_before_installing(self):
+        rows = dict(preset.describe(preset.parse('[confluence]\ncache = "12h"\n')))
+        self.assertEqual(rows["Busca no Confluence"], "a cada 12 h")
+        rows = dict(preset.describe(preset.parse('[confluence]\ncache = "sempre"\n')))
+        self.assertEqual(rows["Busca no Confluence"], "a cada uso (sem cache)")
+
     def test_invalid_values_are_rejected_with_a_clear_message(self):
         for text, expected in (
             ('[aws]\nsso_start_url = "http://x"\n', "URL https"),

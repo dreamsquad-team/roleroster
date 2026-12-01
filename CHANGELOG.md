@@ -4,6 +4,30 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+### Adicionado
+- Cache do Confluence. O `role sso` e o `role console` usam os perfis já gravados no config dentro do tempo escolhido: a cada uso (sem cache), 10 min, 30 min, 1 h, 12 h ou 24 h, com 12 h de padrão. A primeira configuração pergunta, e quem já usa o roleroster responde uma vez no próximo `role sso`. `role cache [duração]` muda o tempo, o preset pode fixá-lo (`[confluence] cache = "12h"`), `role sso -R` (`--refresh`, também no `role console`) busca na hora e o `role sync` sempre busca. Mudar os squads, o preset ou o perfil base, ou usar `-i`, faz a busca seguinte ir ao Confluence.
+- Se a busca não encontra o perfil digitado e os perfis vieram do cache, o roleroster busca no Confluence e procura de novo.
+- Sync incremental: o roleroster guarda a versão de cada página e só baixa o corpo das que mudaram desde a última leitura. Um sync sem mudanças faz só as requisições da listagem.
+- `role sso -` (e `role console -`) volta ao perfil usado antes do último, como o `cd -`. Na busca, os perfis usados por último aparecem primeiro.
+- Tab no zsh, no bash e no fish: comandos, flags e nomes dos perfis.
+- Sem o fzf, o roleroster mostra um seletor próprio, com filtro, em vez de cair no seletor do Granted, também no PowerShell. Sem terminal, o seletor do Granted continua valendo.
+- Um comando digitado errado (`role sycn`) recebe uma sugestão, em vez da ajuda inteira do Granted.
+- O `role status` mostra quando foi o último sync e o tempo do cache. O `role doctor` confere o tempo do cache.
+- Novas tentativas, com espera curta, quando o Confluence responde 429, 502, 503 ou 504.
+
+### Alterado
+- `role cache` passa a ser do roleroster. `role cache list` e `role cache clear` continuam indo ao Granted, como o `role granted cache`.
+- As falhas de rede dizem a causa (certificado não confiável, endereço não encontrado, conexão recusada, tempo esgotado, conexão cortada), e a de certificado aponta o `SSL_CERT_FILE`.
+- Mensagens que estavam sem acento.
+
+### Corrigido
+- O sync mostrava um traceback, em vez de "Sync ignorado", quando a resposta não era JSON (um proxy ou a página de login da rede no caminho), quando a conexão caía no meio da resposta ou quando o JSON vinha sem os campos esperados. Uma falha ao gravar o config também passa a só avisar.
+- O `role sso` mostrava um traceback quando o arquivo de config da AWS não existia.
+- Qualquer comando `role` mostrava um traceback quando a pasta do script de shell não aceitava escrita. Agora ele avisa e segue com o script antigo.
+- PowerShell: o `-s`, o `-t` e o `-u` do assume (serviço, terminal e URL) viravam o `-S`, o `-T` e o `-U` do roleroster, porque o PowerShell ignora a caixa. Agora a comparação respeita a caixa.
+- O preset era lido de novo duas vezes por página do Confluence durante o sync.
+- O README dizia que as pastas das janelas visitantes saíam depois de 2 dias. Desde a 1.2.0 elas saem quando nenhum processo as usa há 5 minutos.
+
 ## [1.2.0] - 2026-11-30
 
 ### Adicionado
@@ -14,8 +38,6 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ### Corrigido
 - Leitura e gravação de arquivos de texto sempre em UTF-8: no Windows o Python usa a página de código local, que estragaria os acentos do config da AWS e do preset. A saída redirecionada também passa a ser UTF-8, para os símbolos (✔ ✖ ›) não derrubarem o comando.
-
-### Corrigido
 - O modo Visitante deixava um Chrome invisível vivo a cada `role console` no macOS: fechar a última janela não encerra o programa, e a instância ficava no mesmo ícone do Dock e com o mesmo ID do seu Chrome. Antes de abrir uma janela nova, o roleroster agora encerra (SIGTERM) as instâncias visitantes dele que ficaram sem janela. Só mexe em processo cujo comando leva a pasta `~/.config/roleroster/browser/visitante-*`, nunca no seu navegador, e não encerra nada se não conseguir listar as janelas ou os processos, se a instância tem menos de 60 s ou se ainda há uma janela de verdade. Fora do macOS o navegador já sai junto com a última janela, e nada é encerrado.
 - A pasta de dados de uma janela visitante só é apagada quando nenhum processo a usa. Uma pasta abandonada sai depois de 5 minutos parada, não mais depois de 2 dias, e uma janela ainda aberta nunca perde a pasta.
 

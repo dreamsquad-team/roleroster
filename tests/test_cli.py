@@ -25,7 +25,7 @@ class HelpTest(unittest.TestCase):
 
     def test_every_documented_command_is_one_the_cli_really_handles(self):
         handled = set(cli.PROFILE_COMMANDS) | set(cli.SHELL_COMMANDS) | {"init", "granted", "-h", "-V", "<outro"}
-        short_options = {"-i", "-S", "-n", "-U", "-B", "-T"}
+        short_options = {"-i", "-S", "-n", "-U", "-B", "-T", "-R"}
         self.assertLessEqual(helptext.command_names() - short_options, handled)
 
     def test_the_plain_help_is_aligned_in_two_columns(self):
@@ -58,6 +58,12 @@ class HelpTest(unittest.TestCase):
         code, out, _ = run("--version")
         self.assertEqual((code, out.strip()), (0, f"roleroster {cli.__version__}"))
 
+    def test_a_shell_folder_that_cannot_be_written_does_not_break_the_command(self):
+        with mock.patch.object(cli.init, "refresh_script", side_effect=PermissionError(1, "Operation not permitted")):
+            code, out, err = run("--version")
+        self.assertEqual((code, out.strip()), (0, f"roleroster {cli.__version__}"))
+        self.assertIn("não consegui atualizar o script de shell (Operation not permitted)", err)
+
 
 class DispatchTest(unittest.TestCase):
     @POSIX_ONLY
@@ -87,6 +93,29 @@ class DispatchTest(unittest.TestCase):
         with mock.patch.object(cli, "run_granted", return_value=0) as granted:
             run("credentials", "list")
         granted.assert_called_once_with(["credentials", "list"])
+
+    def test_a_typo_gets_a_suggestion_instead_of_the_whole_granted_help(self):
+        with mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            for typo, wanted in (("sycn", "sync"), ("stauts", "status"), ("doctr", "doctor"), ("consle", "console")):
+                code, _, err = run(typo)
+                self.assertEqual(code, cli.EXIT_USAGE)
+                self.assertIn(f"Você quis dizer role {wanted}?", err)
+        granted.assert_not_called()
+
+    def test_a_granted_command_or_a_word_far_from_any_command_still_goes_to_granted(self):
+        with mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            run("sso-tokens", "list")
+            run("registry")
+            run("xyzabc")
+        self.assertEqual([c.args[0][0] for c in granted.call_args_list], ["sso-tokens", "registry", "xyzabc"])
+
+    def test_role_cache_is_ours_but_its_granted_subcommands_still_go_to_granted(self):
+        with mock.patch.object(cli.profiles, "main", return_value=0) as main, \
+                mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            run("cache", "30m")
+            run("cache", "clear")
+        main.assert_called_once_with(["cache", "30m"])
+        granted.assert_called_once_with(["cache", "clear"])
 
 
 class RunGrantedTest(unittest.TestCase):

@@ -18,9 +18,11 @@ SECTIONS = (
     ("Acesso", "exigem o shell ligado com role init", (
         ("sso [termos]", "sincroniza, escolhe e assume (renova sozinho, 12 h)"),
         ("console [termos]", "sincroniza, escolhe o perfil e abre o console da AWS"),
+        ("sso -", "volta ao perfil usado antes do último (vale no console)"),
         ("assume <perfil>", "o assume do Granted, neste terminal"),
     )),
     ("Opções de sso e console", "", (
+        ("-R, --refresh", "busca no Confluence agora, sem usar o cache"),
         ("-i, --inactives", "inclui os projetos inativos"),
         ("-S, --squads", "escolhe de quais squads listar os perfis"),
     )),
@@ -32,6 +34,7 @@ SECTIONS = (
     )),
     ("Configuração", "", (
         ("sync [-i]", "atualiza o ~/.aws/config com os perfis do Confluence"),
+        ("cache [duração]", "de quanto em quanto tempo o sso busca no Confluence"),
         ("squads", "escolhe de quais squads listar os perfis"),
         ("setup [-a]", "refaz o trecho inicial do config (-a: todos os padrões)"),
         ("status", "até quando a credencial vale e se renova sozinha"),
@@ -43,7 +46,7 @@ SECTIONS = (
         ("init", "liga o roleroster no seu shell (role init -h)"),
     )),
     ("Granted", "", (
-        ("granted <comando>", "executa o comando do Granted (inclusive o doctor dele)"),
+        ("granted <comando>", "executa o comando do Granted (inclusive o doctor e o cache dele)"),
         ("<outro comando>", "o que não for do roleroster vai para o Granted"),
     )),
     ("Geral", "", (

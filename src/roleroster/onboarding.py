@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 
 from . import awsconfig as sync
-from . import browsers, confluence, granted, settings, vault
+from . import browsers, confluence, granted, settings, synccache, vault
 from .confluence import ConfluenceAuthError, ConfluenceError
 from .ui import plural
 
@@ -60,6 +60,7 @@ TITLE_SSO = "Acesso AWS SSO"
 TITLE_CONFLUENCE = "Confluence"
 TITLE_SQUADS = "Squads"
 TITLE_BROWSER = "Navegador"
+TITLE_CACHE = "Busca no Confluence"
 
 
 def aws_dir():
@@ -329,6 +330,34 @@ def ask_browser(console, path):
     console.ok(f"Login SSO no {sso_browser[1]}")
 
 
+def sync_cache_missing():
+    """Ninguem escolheu ainda o tempo do cache: nem o usuario (.env) nem o preset da empresa."""
+    return not settings.from_user_or_preset("sync_cache")
+
+
+def save_sync_cache(value, path):
+    """Grava o tempo do cache ("sempre", "10m", "12h"...) no .env. Devolve a frase que diz o que muda."""
+    confluence.save_env({settings.ENV_VARS["sync_cache"]: value}, path=path)
+    seconds = synccache.parse_duration(value)
+    if seconds:
+        return f"O role sso busca os perfis no Confluence a cada {synccache.describe(seconds)} (role sso -R busca na hora)"
+    return "O role sso busca os perfis no Confluence a cada uso, sem cache"
+
+
+def ask_sync_cache(console, path):
+    """Pergunta de quanto em quanto tempo o `role sso` e o `role console` buscam no Confluence."""
+    current = synccache.canonical(settings.get("sync_cache")) or synccache.DEFAULT
+    values = [value for value, _, _, _ in synccache.CHOICES]
+    default = values.index(current) if current in values else values.index(synccache.DEFAULT)
+    console.note("Entre uma busca e outra o role sso usa os perfis já gravados. Se faltar um, ele busca sozinho.")
+    picked = console.choose(
+        "Com que frequência buscar no Confluence?",
+        [(label, hint) for _, _, label, hint in synccache.CHOICES],
+        default=default,
+    )
+    console.ok(save_sync_cache(values[picked], path))
+
+
 def normalize_base_url(text):
     """Aceita a URL completa, com /wiki no fim, ou so o nome da empresa."""
     text = text.strip().rstrip("/")
@@ -524,11 +553,18 @@ def ensure_ready(console, need_squads=True, path=confluence.ENV_PATH, advanced=F
     missing_squads = need_squads and not os.environ.get("CONFLUENCE_SQUAD_IDS")
     missing = missing_files + missing_confluence + (["CONFLUENCE_SQUAD_IDS"] if missing_squads else [])
     missing_browser = console.interactive() and not os.environ.get("ROLEROSTER_BROWSER")  # opcional: nunca bloqueia
+    missing_cache = console.interactive() and sync_cache_missing()  # opcional: sem terminal vale o padrao (12 h)
     if not missing:
         ensure_initial_section(console, path, advanced=advanced)
+        optional = {key: title for key, title, wanted in (("browser", TITLE_BROWSER, missing_browser),
+                                                           ("cache", TITLE_CACHE, missing_cache)) if wanted}
+        steps = Steps(console, optional)
         if missing_browser:
-            Steps(console, {"browser": TITLE_BROWSER}).begin("browser")
+            steps.begin("browser")
             ask_browser(console, path)
+        if missing_cache:
+            steps.begin("cache")
+            ask_sync_cache(console, path)
         return
     if not console.interactive():
         raise ConfluenceError(f"faltando no .env: {', '.join(missing)} (rode role sso em um terminal para configurar)")
@@ -544,6 +580,8 @@ def ensure_ready(console, need_squads=True, path=confluence.ENV_PATH, advanced=F
         titles["confluence"] = TITLE_CONFLUENCE
     if missing_squads:
         titles["squads"] = TITLE_SQUADS
+    if missing_cache:
+        titles["cache"] = TITLE_CACHE
     if len(titles) > 1:
         console.header("roleroster · primeira configuração", "Cerca de 2 minutos. Dá para refazer depois com `role setup`.")
     steps = Steps(console, titles)
@@ -567,17 +605,22 @@ def ensure_ready(console, need_squads=True, path=confluence.ENV_PATH, advanced=F
     if missing_squads:
         steps.begin("squads")
         chosen = choose_squads(console, path, advanced=advanced)
+    if missing_cache:
+        steps.begin("cache")
+        ask_sync_cache(console, path)
     if len(titles) > 1:
         show_summary(console, chosen)
 
 
 def show_summary(console, chosen_squads):
     """Resumo no fim de uma primeira configuracao completa."""
+    seconds = synccache.seconds_or_default(settings.get("sync_cache"))
     rows = [
         ("Config", tilde(os.environ["AWS_CONFIG_FILE"])),
         ("Credenciais", tilde(os.environ["AWS_SHARED_CREDENTIALS_FILE"])),
         ("Perfil base", sync.source_profile()),
         ("Confluence", os.environ.get("CONFLUENCE_BASE_URL", "")),
         ("Squads", plural(len(chosen_squads), "selecionado") if chosen_squads else "já definidos"),
+        ("Busca", f"a cada {synccache.describe(seconds)}" if seconds else "a cada uso (sem cache)"),
     ]
     console.summary("Configuração concluída", rows)

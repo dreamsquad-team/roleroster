@@ -28,6 +28,7 @@ e as convencoes das paginas do Confluence.
     root_id = "123456"               # pasta com uma pasta por squad
     role_section = "Switch Role"     # titulo da secao com o bloco de codigo
     inactive_prefix = "Inativ"       # paginas e pastas com este inicio de titulo ficam de fora
+    cache = "12h"                    # de quanto em quanto tempo o role sso busca no Confluence ("sempre" = sem cache)
 
 Todas as chaves sao opcionais. Os perfis de `[[aws.profiles]]` ficam num bloco proprio do config da AWS
 que o sync reescreve a cada uso a partir da copia instalada: quem ja instalou o preset roda `role preset --update`
@@ -44,7 +45,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import paths
+from . import paths, synccache
 
 MAX_BYTES = 64 * 1024
 FETCH_TIMEOUT = 10
@@ -60,6 +61,7 @@ SCHEMA = {
     },
     "confluence": {
         "url": "confluence_url", "root_id": "root_id", "role_section": "role_section", "inactive_prefix": "inactive_prefix",
+        "cache": "sync_cache",
     },
 }
 URL_KEYS = ("sso_start_url", "confluence_url")
@@ -158,6 +160,10 @@ def validate(values):
         raise PresetError("base_account_id precisa ter 12 dígitos")
     if "root_id" in values and not values["root_id"].isdigit():
         raise PresetError("root_id precisa ser numérico")
+    if "sync_cache" in values:
+        if synccache.parse_duration(values["sync_cache"]) is None:
+            raise PresetError('confluence.cache precisa ser "sempre" ou uma duração até 24 h, como "30m" ou "12h"')
+        values["sync_cache"] = synccache.canonical(values["sync_cache"])
 
 
 def is_git_source(source):
@@ -243,9 +249,16 @@ def describe(preset):
     labels = (("sso_start_url", "Portal SSO"), ("confluence_url", "Confluence"), ("base_profile", "Perfil base"),
               ("root_id", "Pasta raiz"), ("inactive_prefix", "Inativos começam com"))
     lines = [(label, values[key]) for key, label in labels if key in values]
+    if "sync_cache" in values:
+        lines.append(("Busca no Confluence", cache_label(values["sync_cache"])))
     if preset["profiles"]:
         lines.append(("Perfis SSO", ", ".join(profile["name"] for profile in preset["profiles"])))
     return lines or [("Valores", f"{len(values)} definidos")]
+
+
+def cache_label(value):
+    seconds = synccache.parse_duration(value)
+    return "a cada uso (sem cache)" if not seconds else f"a cada {synccache.describe(seconds)}"
 
 
 def install(source):

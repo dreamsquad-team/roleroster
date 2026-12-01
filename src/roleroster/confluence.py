@@ -25,10 +25,14 @@ O onboarding.py pergunta e grava o que estiver faltando no primeiro uso.
 """
 import base64
 import html
+import http.client
 import json
 import os
 import re
+import socket
+import ssl
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -40,6 +44,10 @@ from . import paths, settings, vault
 ENV_PATH = paths.env_file()
 REQUEST_TIMEOUT = 30  # segundos; quem chama no terminal reduz
 BODY_BATCH = 50  # paginas por requisicao ao baixar o corpo
+RETRY_STATUSES = (429, 502, 503, 504)  # limite de requisicoes e falhas passageiras do servidor
+MAX_RETRIES = 2
+RETRY_BACKOFF = (1, 2)  # segundos entre as tentativas, quando o Confluence nao diz quanto esperar
+RETRY_WAIT_CAP = 3  # o Confluence pedindo mais que isto falha na hora: tem alguem esperando no terminal
 
 CDATA_RE = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
 CODE_BODY_TAG = "ac:plain-text-body"
@@ -170,8 +178,9 @@ class SwitchRoleParser(HTMLParser):
             self.ignored_blocks += 1
 
 
-def extract_switch_roles(storage_html):
-    parser = SwitchRoleParser()
+def extract_switch_roles(storage_html, section_re=None):
+    """`section_re`: o titulo da secao ja compilado (o sync compila uma vez para todas as paginas)."""
+    parser = SwitchRoleParser(section_re)
     parser.feed(unwrap_cdata(storage_html))
     parser.close()
     return parser
@@ -248,41 +257,112 @@ def _credentials_work(url, auth):
     except urllib.error.HTTPError as error:
         error.close()
         return error.code not in (401, 403)
-    except (urllib.error.URLError, TimeoutError):
+    except (OSError, http.client.HTTPException):  # URLError e TimeoutError sao OSError
         return True
 
 
-def api_get(url, auth):
-    """GET na API do Confluence.
+def network_reason(error):
+    """Causa legivel de uma falha de rede. O urllib embrulha a de verdade em `reason`."""
+    reason = getattr(error, "reason", error)
+    if isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(reason):
+        return ("certificado do servidor não confiável; numa rede com inspeção de TLS, "
+                "aponte SSL_CERT_FILE para o certificado da empresa")
+    if isinstance(reason, socket.gaierror):
+        return "endereço não encontrado; confira a URL e a rede (VPN?)"
+    if isinstance(reason, TimeoutError):
+        return f"sem resposta em {REQUEST_TIMEOUT} s"
+    if isinstance(reason, ConnectionRefusedError):
+        return "conexão recusada"
+    if isinstance(reason, (http.client.HTTPException, ConnectionError)):
+        return "a conexão caiu no meio da resposta"
+    text = str(reason).strip()
+    return text[:160] if text else type(reason).__name__
+
+
+def retry_wait(error, attempt):
+    """Segundos a esperar antes de repetir a requisicao (429 e 5xx passageiros), ou None para desistir agora.
+
+    Respeita o Retry-After em segundos; se ele pede mais que RETRY_WAIT_CAP, desiste (a pessoa esta esperando).
+    """
+    if error.code not in RETRY_STATUSES or attempt >= MAX_RETRIES:
+        return None
+    header = str((error.headers or {}).get("Retry-After") or "").strip()
+    if header.isdigit():
+        return int(header) if int(header) <= RETRY_WAIT_CAP else None
+    return RETRY_BACKOFF[min(attempt, len(RETRY_BACKOFF) - 1)]
+
+
+def _http_error(error, url, auth):
+    """O ConfluenceError certo para uma resposta HTTP de erro.
 
     O Confluence Cloud responde 403 (nao 401) para token invalido, expirado ou
     e-mail errado, e tambem para falta de permissao. Por isso, num 403, uma
     chamada leve a user/current separa os dois casos: se ela tambem falha, sao
     credenciais ruins (ConfluenceAuthError); se funciona, e permissao.
     """
+    probing_credentials = urllib.parse.urlparse(url).path.endswith("/user/current")
+    if error.code == 401 or (error.code == 403 and (probing_credentials or not _credentials_work(url, auth))):
+        return ConfluenceAuthError("o Confluence recusou o e-mail ou o token (expirado, revogado ou errado)")
+    if error.code == 403:
+        return ConfluenceError("sem permissão para ler esse conteúdo (HTTP 403)")
+    if error.code == 429:
+        return ConfluenceError("o Confluence limitou as requisições (HTTP 429); tente de novo em alguns minutos")
+    return ConfluenceError(f"o Confluence respondeu HTTP {error.code}")
+
+
+def _read_json(response):
     try:
-        with urllib.request.urlopen(_request(url, auth), timeout=REQUEST_TIMEOUT) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        error.close()
-        probing_credentials = urllib.parse.urlparse(url).path.endswith("/user/current")
-        if error.code == 401 or (error.code == 403 and (probing_credentials or not _credentials_work(url, auth))):
-            raise ConfluenceAuthError("o Confluence recusou o e-mail ou o token (expirado, revogado ou errado)") from None
-        if error.code == 403:
-            raise ConfluenceError("sem permissao para ler esse conteudo (HTTP 403)") from None
-        raise ConfluenceError(f"Confluence respondeu HTTP {error.code}") from None
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise ConfluenceError(f"sem conexao com o Confluence ({type(error).__name__})") from None
+        return json.load(response)
+    except ValueError:  # JSONDecodeError e UnicodeDecodeError
+        raise ConfluenceError(
+            "o Confluence respondeu algo que não é JSON (um proxy ou a página de login da rede no caminho?)"
+        ) from None
+
+
+def api_get(url, auth):
+    """GET na API do Confluence. Toda falha vira ConfluenceError (o sync avisa e segue), nunca um traceback.
+
+    429 e 5xx passageiros tem ate MAX_RETRIES novas tentativas, com espera curta.
+    """
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(_request(url, auth), timeout=REQUEST_TIMEOUT) as response:
+                return _read_json(response)
+        except urllib.error.HTTPError as error:
+            wait = retry_wait(error, attempt)
+            error.close()
+            if wait is None:
+                raise _http_error(error, url, auth) from None
+            attempt += 1
+            time.sleep(wait)
+        except (OSError, http.client.HTTPException) as error:  # URLError, timeout, conexao cortada no meio
+            raise ConfluenceError(f"sem conexão com o Confluence: {network_reason(error)}") from None
 
 
 def is_inactive_page(page):
     """Projeto encerrado: a pagina, ou uma pasta/pagina acima dela, comeca com o prefixo de inativos
     da configuracao (ex.: "Inativ"). Sem prefixo configurado, nenhuma pagina e inativa."""
-    pattern = inactive_re()
+    return _matches_inactive(page, inactive_re())
+
+
+def _matches_inactive(page, pattern):
     if pattern is None:
         return False
-    titles = [page["title"]] + [a["title"] for a in page.get("ancestors", [])]
+    titles = [page.get("title") or ""] + [(a or {}).get("title") or "" for a in page.get("ancestors") or []]
     return any(pattern.match(title) for title in titles)
+
+
+def field(item, *path):
+    """item[path[0]][path[1]]... de uma resposta do Confluence, ou ConfluenceError se a resposta veio num formato
+    inesperado (um proxy no caminho, uma mudanca da API)."""
+    value = item
+    try:
+        for key in path:
+            value = value[key]
+    except (KeyError, TypeError, IndexError):
+        raise ConfluenceError(f"resposta inesperada do Confluence (sem {'.'.join(path)})") from None
+    return value
 
 
 def search_pages(base, auth, cql, expand=""):
@@ -293,8 +373,12 @@ def search_pages(base, auth, cql, expand=""):
     url = f"{base}/wiki/rest/api/content/search?{urllib.parse.urlencode(query)}"
     while url:
         data = api_get(url, auth)
-        yield from data["results"]
-        next_path = data.get("_links", {}).get("next")
+        results = field(data, "results")
+        if not isinstance(results, list):
+            raise ConfluenceError("resposta inesperada do Confluence (results não é uma lista)")
+        yield from results
+        links = data.get("_links") if isinstance(data, dict) else None
+        next_path = links.get("next") if isinstance(links, dict) else None
         url = f"{base}/wiki{next_path}" if next_path else None
 
 
@@ -306,54 +390,68 @@ def parse_ids(text):
 def list_folders(base, auth, parent_id):
     """Pastas filhas diretas de parent_id (um squad por pasta), em ordem alfabetica."""
     cql = f"parent = {int(parent_id)} and type = folder"
-    folders = [{"id": r["id"], "title": r["title"]} for r in search_pages(base, auth, cql)]
-    return sorted(folders, key=lambda f: f["title"].lower())
+    folders = [{"id": field(r, "id"), "title": field(r, "title")} for r in search_pages(base, auth, cql)]
+    return sorted(folders, key=lambda f: str(f["title"]).lower())
 
 
-def fetch_candidates(base, auth, squad_ids, include_inactive=False):
+def fetch_candidates(base, auth, squad_ids, include_inactive=False, page_cache=None):
     """Le os perfis das paginas dos squads e devolve (perfis, contadores).
 
-    Primeiro lista as paginas sem corpo (so titulos e ancestrais). Depois baixa
+    Primeiro lista as paginas sem corpo (so titulos, ancestrais e versao). Depois baixa
     o corpo apenas das que interessam: as de projetos inativos so entram com
     include_inactive, e sao a maior parte das paginas.
+
+    `page_cache` ({id: {"version", "profiles", "section", "blocks", "ignored"}}, o que o sync anterior leu): a pagina
+    com a mesma versao reaproveita o que foi lido, e so o corpo das que mudaram e baixado. Toda edicao no
+    Confluence cria uma versao nova. O dict e atualizado no lugar e sai so com as paginas listadas agora.
     """
     ids = parse_ids(",".join(squad_ids))
     if not ids:
         raise ConfluenceError("nenhum squad selecionado (rode: role squads)")
+    cache = page_cache if page_cache is not None else {}
+    section = role_section_re()  # uma vez por sync, e nao uma por pagina (cada leitura relia o preset)
+    inactive_pattern = inactive_re()
     stats = Counter()
     listed = search_pages(base, auth, f"type = page and ancestor in ({', '.join(ids)})", "ancestors,version")
-    wanted = {}
+    seen, wanted = set(), {}
     for page in listed:
+        page_id = str(field(page, "id"))
+        seen.add(page_id)
         stats["listed"] += 1
-        inactive = is_inactive_page(page)
+        inactive = _matches_inactive(page, inactive_pattern)
         stats["inactive_pages"] += inactive
         if inactive and not include_inactive:
             stats["inactive_skipped"] += 1
         else:
-            wanted[page["id"]] = (page, inactive)
+            wanted[page_id] = (page, inactive, field(page, "version", "number"))
+
+    stale = [page_id for page_id, (_, _, version) in wanted.items() if (cache.get(page_id) or {}).get("version") != version]
+    for start in range(0, len(stale), BODY_BATCH):
+        batch = stale[start:start + BODY_BATCH]
+        for body_page in search_pages(base, auth, f"type = page and id in ({', '.join(batch)})", "body.storage"):
+            page_id = str(field(body_page, "id"))
+            if page_id not in wanted:
+                continue
+            result = extract_switch_roles(field(body_page, "body", "storage", "value"), section)
+            cache[page_id] = {"version": wanted[page_id][2], "profiles": result.profiles, "section": result.section_found,
+                              "blocks": result.code_blocks, "ignored": result.ignored_blocks}
+    stats["reused"] = len(wanted) - len(stale)
 
     candidates = []
-    page_ids = list(wanted)
-    for start in range(0, len(page_ids), BODY_BATCH):
-        batch = page_ids[start:start + BODY_BATCH]
-        for body_page in search_pages(base, auth, f"type = page and id in ({', '.join(batch)})", "body.storage"):
-            page, inactive = wanted[body_page["id"]]
-            result = extract_switch_roles(body_page["body"]["storage"]["value"])
-            stats["scanned"] += 1
-            stats["with_section"] += result.section_found
-            stats["with_profiles"] += bool(result.profiles)
-            stats["blocks"] += result.code_blocks
-            stats["ignored"] += result.ignored_blocks
-            for profile in result.profiles:
-                candidates.append(
-                    {
-                        "page_id": page["id"],
-                        "page_title": page["title"],
-                        "page_version": page["version"]["number"],
-                        "inactive": inactive,
-                        **profile,
-                    }
-                )
+    for page_id, (page, inactive, version) in wanted.items():
+        entry = cache.get(page_id)
+        if not entry or entry.get("version") != version:
+            continue  # o corpo nao veio (a pagina sumiu entre as duas buscas): fica de fora desta vez
+        stats["scanned"] += 1
+        stats["with_section"] += bool(entry.get("section"))
+        stats["with_profiles"] += bool(entry.get("profiles"))
+        stats["blocks"] += entry.get("blocks", 0)
+        stats["ignored"] += entry.get("ignored", 0)
+        for profile in entry.get("profiles") or []:
+            candidates.append({"page_id": page_id, "page_title": field(page, "title"), "page_version": version,
+                               "inactive": inactive, **profile})
+    for page_id in set(cache) - seen:
+        del cache[page_id]
     return candidates, stats
 
 
