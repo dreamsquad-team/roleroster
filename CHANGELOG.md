@@ -4,6 +4,8 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.3.0] - 2026-12-01
+
 ### Adicionado
 - Cache do Confluence. O `role sso` e o `role console` usam os perfis já gravados no config dentro do tempo escolhido: a cada uso (sem cache), 10 min, 30 min, 1 h, 12 h ou 24 h, com 12 h de padrão. A primeira configuração pergunta, e quem já usa o roleroster responde uma vez no próximo `role sso`. `role cache [duração]` muda o tempo, o preset pode fixá-lo (`[confluence] cache = "12h"`), `role sso -R` (`--refresh`, também no `role console`) busca na hora e o `role sync` sempre busca. Mudar os squads, o preset ou o perfil base, ou usar `-i`, faz a busca seguinte ir ao Confluence.
 - Se a busca não encontra o perfil digitado e os perfis vieram do cache, o roleroster busca no Confluence e procura de novo.
