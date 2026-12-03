@@ -1,2 +1,2 @@
 """roleroster: perfis de Switch Role do Confluence no ~/.aws/config, com o Granted."""
-__version__ = "1.5.1"
+__version__ = "1.5.2"
