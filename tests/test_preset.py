@@ -589,15 +589,19 @@ class NoCompanyDataInThePackageTest(unittest.TestCase):
                 offenders += [f"{path.name}: {word}" for word in self.FORBIDDEN if word in text]
         self.assertEqual(offenders, [])
 
-    def test_the_readme_and_examples_do_not_either(self):
-        root = Path(__file__).resolve().parent.parent
-        files = [root / "README.md", *(root / "examples").glob("*")] if (root / "examples").exists() else [root / "README.md"]
-        own_repo = "dreamsquad-team/roleroster"  # o endereço do próprio repositório não é dado de empresa
-        offenders = [
-            f"{p.name}: {w}" for p in files if p.is_file()
-            for w in self.FORBIDDEN if w in p.read_text().lower().replace(own_repo, "")
-        ]
+    def test_the_examples_do_not_either(self):
+        examples = Path(__file__).resolve().parent.parent / "examples"
+        offenders = [f"{path.name}: {word}" for path in examples.glob("*") if path.is_file()
+                     for word in self.FORBIDDEN if word in path.read_text(encoding="utf-8").lower()]
         self.assertEqual(offenders, [])
+
+    def test_the_readme_guides_the_company_preset_without_its_data(self):
+        """O README tem o guia do preset da DreamSquad (aponta o repositorio privado de presets, que so quem e da
+        organizacao abre). Os dados de verdade (portal SSO, Confluence, contas) ficam no preset, nunca no README."""
+        text = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+        self.assertIn("git@github.com:dreamsquad-team/roleroster-presets.git#dreamsquad.toml", text)
+        data = [word for word in self.FORBIDDEN if word != "dreamsquad" and word in text.lower()]
+        self.assertEqual(data, [])
 
 
 if __name__ == "__main__":
