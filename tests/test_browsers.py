@@ -177,6 +177,21 @@ class ReapTest(unittest.TestCase):
         self.assertEqual((count, killed), (1, [(10, browsers.signal.SIGTERM)]))
         self.assertTrue(folder.exists())  # a pasta sai na proxima limpeza, quando nenhum processo a usar
 
+    def test_an_instance_with_open_pages_is_left_alone_even_if_no_window_is_visible(self):
+        folder = self.folder()
+        count, killed = self.reap([self.main(10, folder), self.main(11, folder, " --type=renderer")], owners=[999])
+        self.assertEqual((count, killed), (0, []))
+
+    def test_the_folders_with_a_renderer_are_told_apart_from_the_ones_with_only_gpu_and_utility(self):
+        open_folder, closed_folder = self.folder(3600), self.folder(7200)
+        lines = [self.main(10, open_folder), self.main(11, open_folder, " --type=renderer"),
+                 self.main(20, closed_folder), self.main(21, closed_folder, " --type=gpu-process"),
+                 self.main(22, closed_folder, " --type=utility")]
+        with mock.patch.object(browsers.subprocess, "run", return_value=self.ps(*lines)):
+            guests, rendering = browsers.guest_processes(self.base)
+        self.assertEqual(guests, {10: open_folder, 20: closed_folder})
+        self.assertEqual(rendering, {open_folder})
+
     def test_an_instance_with_a_window_is_left_alone(self):
         folder = self.folder()
         count, killed = self.reap([self.main(10, folder)], owners=[10, 999])
@@ -297,11 +312,13 @@ class WatchTest(unittest.TestCase):
         rounds = iter(readings)
         current = {}
 
-        def guests(base):
+        def processes(base):
+            """Cada leitura e (instancias, donos de janela visivel) ou (instancias, donos, pastas com renderer)."""
             current["round"] = next(rounds, ({}, set()))
-            return current["round"][0]
+            guests, _, *rendering = current["round"]
+            return None if guests is None else (guests, rendering[0] if rendering else set())
 
-        with mock.patch.object(browsers, "guest_instances", guests), \
+        with mock.patch.object(browsers, "guest_processes", processes), \
                 mock.patch.object(browsers, "window_owners", lambda: current["round"][1]), \
                 mock.patch.object(browsers.os, "kill", lambda pid, sig: self.killed.append((pid, sig))):
             return browsers.watch(self.base, interval=5, quiet=quiet, sleep=self.sleeps.append, now=lambda: self.NOW)
@@ -335,6 +352,12 @@ class WatchTest(unittest.TestCase):
         guests = {10: self.folder(10), 20: self.folder(20)}
         self.run_watch([(guests, {20})] * 3)
         self.assertEqual([pid for pid, _ in self.killed], [10])
+
+    def test_an_instance_with_open_pages_but_no_visible_window_is_left_alone(self):
+        """Janela minimizada ou em outro Space: nao esta visivel, mas a pagina dela continua com renderer."""
+        folder = self.folder(10, age=600)
+        self.run_watch([({10: folder}, set(), {folder})] * 6)
+        self.assertEqual(self.killed, [])
 
     def test_the_same_instance_is_not_closed_twice(self):
         guests = {10: self.folder(10)}
@@ -388,8 +411,47 @@ class WatchTest(unittest.TestCase):
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
             lock = browsers._try_lock(self.base)  # o vigia de verdade tomaria a trava
             self.addCleanup(lock.close)
+            (self.base / browsers.WATCH_LOCK).write_text(f"{browsers.__version__}\n")
             self.assertFalse(browsers.ensure_watcher(self.base))
         self.assertEqual(popen.call_count, 1)
+
+    def test_the_watcher_writes_its_version_on_the_lock(self):
+        self.run_watch([({}, set())] * 3)
+        self.assertEqual(browsers.watcher_version(self.base), browsers.__version__)
+
+    def watcher_line(self, pid):
+        return f"{pid} /venv/bin/python -I -c {browsers.WATCH_CODE} {self.base}"
+
+    def replace(self, version, ps_lines, freed=True):
+        """replace_old_watcher com `version` na trava e `ps_lines` como saida do ps. Devolve (resultado, PIDs encerrados)."""
+        (self.base / browsers.WATCH_LOCK).write_text(version)
+        ps = mock.Mock(stdout="\n".join(ps_lines) + "\n", returncode=0)
+        with mock.patch.object(browsers.subprocess, "run", return_value=ps), \
+                mock.patch.object(browsers.os, "kill", lambda pid, sig: self.killed.append(pid)), \
+                mock.patch.object(browsers, "watcher_running", return_value=not freed):
+            return browsers.replace_old_watcher(self.base, sleep=self.sleeps.append), self.killed
+
+    def test_a_watcher_of_another_version_is_replaced(self):
+        result, killed = self.replace("0.0.1\n", [self.watcher_line(70), "71 /bin/other"])
+        self.assertEqual((result, killed), (True, [70]))
+
+    def test_a_watcher_from_before_the_version_was_written_is_replaced_too(self):
+        result, killed = self.replace("", [self.watcher_line(70)])
+        self.assertEqual((result, killed), (True, [70]))
+        self.assertEqual(self.sleeps[0], 0.5)  # le de novo antes de achar que e antigo
+
+    def test_a_watcher_of_the_same_version_is_kept(self):
+        result, killed = self.replace(f"{browsers.__version__}\n", [self.watcher_line(70)])
+        self.assertEqual((result, killed), (False, []))
+
+    def test_only_the_watcher_of_this_folder_is_closed(self):
+        other = f"80 /venv/bin/python -I -c {browsers.WATCH_CODE} /outra/pasta"
+        result, killed = self.replace("0.0.1\n", [other])
+        self.assertEqual((result, killed), (False, []))
+
+    def test_if_the_old_watcher_does_not_leave_the_lock_it_does_not_start_another(self):
+        result, _ = self.replace("0.0.1\n", [self.watcher_line(70)], freed=False)
+        self.assertFalse(result)
 
 
 class ModesTest(unittest.TestCase):
