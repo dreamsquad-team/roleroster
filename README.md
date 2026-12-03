@@ -13,6 +13,8 @@ role init                      # liga o shell e oferece instalar o Granted se fa
 role sso                       # primeira vez: configuração em passos, depois escolha o perfil
 ```
 
+Na DreamSquad, troque o `role init` por `role init --preset git@github.com:dreamsquad-team/roleroster-presets.git#dreamsquad.toml` (veja "Na DreamSquad", em Preset da sua empresa).
+
 No Windows são os mesmos comandos, num terminal do PowerShell. Veja a seção "No Windows" mais abaixo.
 
 O resto deste documento traz cada passo com as variações por sistema e por forma de instalação.
@@ -241,6 +243,38 @@ role preset -r                                            # remove
 O preset define só URLs, nomes e as convenções das páginas do Confluence, como o título da seção com os perfis, o prefixo das pastas de projetos inativos e o tempo do cache do Confluence (`cache = "12h"`, que dispensa a pergunta). Ele também pode trazer perfis SSO diretos, como Sandbox e Production, com uma seção `[[aws.profiles]]` por perfil (`name`, `account_id`, `role` e, opcional, `region`). Esses perfis entram num bloco próprio do arquivo de config da AWS, que o sync reescreve a cada uso a partir da cópia do preset instalada na máquina. O roleroster guarda a origem do preset, e `role preset --update` busca de novo dela, mostra as linhas que mudaram e pede confirmação (se nada mudou, não pergunta nada). Depois disso o perfil aparece no `role sso` seguinte. Um perfil escrito à mão com o mesmo nome vence. O roleroster mostra o conteúdo e pede confirmação antes de instalar, e `--yes` pula a pergunta. Instale só presets que a sua empresa publicou.
 
 Num repositório privado, use a forma `repo.git#arquivo` (ou `repo.git#arquivo@ref`, com uma branch ou tag). O roleroster roda `git clone --depth 1` com o git da sua máquina, então vale o acesso que o seu git já tem (chave SSH, keychain ou Git Credential Manager), sem `gh` e sem token no roleroster. O clone é temporário, fora das suas pastas: se você escolhe a chave SSH por pasta (`includeIf "gitdir:..."` no `~/.gitconfig`), essa regra não vale para ele, e o jeito é um alias de host no `~/.ssh/config` ou `GIT_SSH_COMMAND="ssh -i ~/.ssh/minha_chave -o IdentitiesOnly=yes" role preset ...`. Só `https` e `ssh` são aceitos, o clone é descartado depois da leitura, e o arquivo tem o limite de 64 KB. O que você responde no onboarding vale mais do que o preset.
+
+### Na DreamSquad
+
+O preset da DreamSquad é o arquivo [`dreamsquad.toml`](https://github.com/dreamsquad-team/roleroster-presets/blob/main/dreamsquad.toml) do repositório privado [dreamsquad-team/roleroster-presets](https://github.com/dreamsquad-team/roleroster-presets). Só quem é da organização no GitHub abre esses links e consegue instalar. Há duas formas.
+
+Direto do repositório. O roleroster busca o arquivo com o seu git, e `role preset --update` traz as mudanças depois:
+
+```sh
+role init --preset git@github.com:dreamsquad-team/roleroster-presets.git#dreamsquad.toml
+role init --preset https://github.com/dreamsquad-team/roleroster-presets.git#dreamsquad.toml   # pelo login HTTPS do git
+```
+
+Com o repositório clonado na sua máquina:
+
+```sh
+git clone git@github.com:dreamsquad-team/roleroster-presets.git ~/roleroster-presets
+role init --preset ~/roleroster-presets/dreamsquad.toml
+```
+
+Na forma clonada, o `role preset --update` lê o arquivo da sua pasta, então rode `git -C ~/roleroster-presets pull` antes dele.
+
+Prefira a forma clonada se o seu git escolhe a chave SSH da DreamSquad pela pasta (`includeIf "gitdir:..."` no `~/.gitconfig`). Na forma direta, o clone temporário fica fora das suas pastas, a regra não vale, e o git tenta a outra chave, que não tem acesso ao repositório. Clone numa pasta coberta pela regra, passando a chave da DreamSquad no primeiro clone:
+
+```sh
+GIT_SSH_COMMAND="ssh -i ~/.ssh/<chave da DreamSquad> -o IdentitiesOnly=yes" \
+  git clone git@github.com:dreamsquad-team/roleroster-presets.git ~/Desktop/DreamSquad/roleroster-presets
+role init --preset ~/Desktop/DreamSquad/roleroster-presets/dreamsquad.toml
+```
+
+Depois disso, o `git pull` dentro da pasta já usa a chave certa pela regra.
+
+Se você já configurou sem o preset, as suas respostas continuam valendo mais que ele, e o roleroster avisa ao instalar o que fica diferente. Para usar só o preset, rode `role clean-setup` antes do `role init --preset`.
 
 ## Comandos
 
