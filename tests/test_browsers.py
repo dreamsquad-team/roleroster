@@ -102,7 +102,7 @@ class GuestTest(unittest.TestCase):
 
     def test_open_guest_launches_detached_and_returns_the_directory(self):
         with mock.patch.object(browsers.subprocess, "Popen") as popen, mock.patch.object(browsers.sys, "platform", "linux"), \
-                mock.patch.object(browsers, "reap_idle_guests"):
+                mock.patch.object(browsers, "reap_idle_guests"), mock.patch.object(browsers, "ensure_watcher"):
             data_dir = browsers.open_guest("https://console.aws.amazon.com/x", "/usr/bin/chrome", self.base)
         command = popen.call_args.args[0]
         self.assertIn(f"--user-data-dir={data_dir}", command)
@@ -120,7 +120,7 @@ class GuestTest(unittest.TestCase):
         long_ago = time.time() - browsers.GUEST_MAX_AGE - 100
         os.utime(old, (long_ago, long_ago))
         with mock.patch.object(browsers.subprocess, "Popen"), mock.patch.object(browsers, "reap_idle_guests"), \
-                mock.patch.object(browsers, "guest_instances", return_value={}):
+                mock.patch.object(browsers, "ensure_watcher"), mock.patch.object(browsers, "guest_instances", return_value={}):
             browsers.open_guest("https://x", "/usr/bin/chrome", self.base)
         self.assertFalse(old.exists())
 
@@ -270,9 +270,126 @@ class ReapTest(unittest.TestCase):
         order = []
         with mock.patch.object(browsers, "reap_idle_guests", side_effect=lambda base: order.append("reap")), \
                 mock.patch.object(browsers, "cleanup_old", side_effect=lambda base: order.append("cleanup")), \
+                mock.patch.object(browsers, "ensure_watcher", side_effect=lambda base: order.append("watch")), \
                 mock.patch.object(browsers.subprocess, "Popen", side_effect=lambda *a, **k: order.append("open")):
             browsers.open_guest("https://x", "/usr/bin/chrome", self.base)
-        self.assertEqual(order, ["reap", "cleanup", "open"])
+        self.assertEqual(order, ["reap", "cleanup", "open", "watch"])
+
+
+@POSIX_ONLY  # o vigia so existe no macOS e usa fcntl
+class WatchTest(unittest.TestCase):
+    """O vigia encerra a instancia visitante pouco depois da ultima janela fechar, sem esperar o proximo role console."""
+
+    NOW = 2_000_000
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name) / "browser"
+        self.base.mkdir()
+        self.killed, self.sleeps = [], []
+
+    def folder(self, pid, age=600):
+        return self.base / f"visitante-{self.NOW - age}-{pid}-0"
+
+    def run_watch(self, readings, quiet=3):
+        """Roda o vigia com uma leitura por volta: (instancias, donos de janela). Acabadas as leituras, nao ha mais instancias."""
+        rounds = iter(readings)
+        current = {}
+
+        def guests(base):
+            current["round"] = next(rounds, ({}, set()))
+            return current["round"][0]
+
+        with mock.patch.object(browsers, "guest_instances", guests), \
+                mock.patch.object(browsers, "window_owners", lambda: current["round"][1]), \
+                mock.patch.object(browsers.os, "kill", lambda pid, sig: self.killed.append((pid, sig))):
+            return browsers.watch(self.base, interval=5, quiet=quiet, sleep=self.sleeps.append, now=lambda: self.NOW)
+
+    def test_an_instance_without_a_window_is_closed_after_three_quiet_readings(self):
+        guests = {10: self.folder(10)}
+        self.assertEqual(self.run_watch([(guests, set())] * 3), 0)
+        self.assertEqual(self.killed, [(10, browsers.signal.SIGTERM)])
+
+    def test_two_quiet_readings_are_not_enough(self):
+        guests = {10: self.folder(10)}
+        self.run_watch([(guests, set())] * 2)
+        self.assertEqual(self.killed, [])
+
+    def test_a_window_in_between_restarts_the_count(self):
+        guests = {10: self.folder(10)}
+        self.run_watch([(guests, set()), (guests, set()), (guests, {10}), (guests, set()), (guests, set())])
+        self.assertEqual(self.killed, [])
+
+    def test_an_instance_with_a_window_is_never_closed(self):
+        guests = {10: self.folder(10)}
+        self.run_watch([(guests, {10})] * 6)
+        self.assertEqual(self.killed, [])
+
+    def test_a_young_instance_is_left_alone(self):
+        guests = {10: self.folder(10, age=10)}
+        self.run_watch([(guests, set())] * 6)
+        self.assertEqual(self.killed, [])
+
+    def test_only_the_instance_without_a_window_is_closed(self):
+        guests = {10: self.folder(10), 20: self.folder(20)}
+        self.run_watch([(guests, {20})] * 3)
+        self.assertEqual([pid for pid, _ in self.killed], [10])
+
+    def test_the_same_instance_is_not_closed_twice(self):
+        guests = {10: self.folder(10)}
+        self.run_watch([(guests, set())] * 8)
+        self.assertEqual(len(self.killed), 1)
+
+    def test_an_unreadable_round_cancels_the_quiet_count(self):
+        guests = {10: self.folder(10)}
+        self.run_watch([(guests, set()), (guests, set()), (guests, None), (guests, set()), (guests, set())])
+        self.assertEqual(self.killed, [])
+
+    def test_when_processes_cannot_be_listed_nothing_is_closed_and_it_gives_up(self):
+        self.assertEqual(self.run_watch([(None, None)] * browsers.WATCH_MAX_FAILURES), 1)
+        self.assertEqual(self.killed, [])
+
+    def test_the_folder_may_come_as_text_like_in_the_detached_process(self):
+        with mock.patch.object(browsers, "guest_instances", return_value={}), mock.patch.object(browsers, "window_owners"):
+            self.assertEqual(browsers.watch(str(self.base), interval=0, sleep=lambda _: None), 0)
+
+    def test_it_leaves_after_three_readings_with_no_instance(self):
+        self.assertEqual(self.run_watch([({}, set())] * 3), 0)
+        self.assertEqual(len(self.sleeps), 2)
+
+    def test_a_window_that_appears_while_it_waits_keeps_it_running(self):
+        guests = {10: self.folder(10)}
+        self.run_watch([({}, set()), ({}, set()), (guests, {10}), ({}, set())])
+        self.assertGreaterEqual(len(self.sleeps), 4)
+
+    def test_a_second_watcher_leaves_at_once(self):
+        lock = browsers._try_lock(self.base)
+        self.addCleanup(lock.close)
+        self.assertTrue(browsers.watcher_running(self.base))
+        self.assertEqual(self.run_watch([({10: self.folder(10)}, set())] * 5), 0)
+        self.assertEqual((self.killed, self.sleeps), ([], []))
+
+    def test_the_lock_is_released_when_the_watcher_ends(self):
+        self.run_watch([({}, set())] * 3)
+        self.assertFalse(browsers.watcher_running(self.base))
+
+    def test_the_watcher_is_only_started_on_macos(self):
+        with mock.patch.object(browsers.sys, "platform", "linux"), mock.patch.object(browsers.subprocess, "Popen") as popen:
+            self.assertFalse(browsers.ensure_watcher(self.base))
+        popen.assert_not_called()
+
+    def test_ensure_watcher_starts_one_detached_isolated_python_and_not_a_second(self):
+        with mock.patch.object(browsers.sys, "platform", "darwin"), mock.patch.object(browsers.subprocess, "Popen") as popen:
+            self.assertTrue(browsers.ensure_watcher(self.base))
+            command = popen.call_args.args[0]
+            self.assertEqual(command[:3], [browsers.sys.executable, "-I", "-c"])
+            self.assertEqual(command[-1], str(self.base))
+            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+            lock = browsers._try_lock(self.base)  # o vigia de verdade tomaria a trava
+            self.addCleanup(lock.close)
+            self.assertFalse(browsers.ensure_watcher(self.base))
+        self.assertEqual(popen.call_count, 1)
 
 
 class ModesTest(unittest.TestCase):
