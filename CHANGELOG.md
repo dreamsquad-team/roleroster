@@ -4,6 +4,11 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.5.1] - 2026-12-03
+
+### Corrigido
+- No macOS, fechar no X a janela do `role console` (modo Visitante) deixava o Chrome vivo, com o ícone na Dock, até o próximo `role console`. Agora um vigia encerra a instância visitante cerca de 15 s depois da última janela fechar. Há um só vigia por máquina (uma trava em `~/.config/roleroster/browser/.vigia.lock`), ele sobe junto com a janela, confere a cada 5 s e sai sozinho quando não resta nenhuma instância visitante. Encerra uma instância só depois de 3 leituras seguidas sem janela (uma janela minimizada ou em outro Space conta como janela), e vale o que já valia: só processo da pasta `browser/visitante-*` do roleroster, com mais de 60 s, nunca o seu navegador, e nada acontece se não der para listar os processos ou as janelas. O encerramento na abertura do próximo `role console` continua, como segunda camada. Fora do macOS o navegador já sai com a última janela e o vigia não sobe.
+
 ## [1.5.0] - 2026-12-03
 
 ### Adicionado
