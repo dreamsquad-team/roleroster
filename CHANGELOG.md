@@ -4,6 +4,12 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.5.2] - 2026-12-03
+
+### Corrigido
+- O vigia da 1.5.1 não encerrava o Chrome do `role console` depois que a janela fechava no X. O macOS guarda, para cada janela que o Chrome fecha, uma janela fantasma de tamanho normal e fora da tela, e o roleroster a contava como janela de verdade. Agora uma instância visitante é "sem janela" quando não tem nenhuma janela visível e nenhum processo `renderer` (o Chrome que perdeu a última janela só tem os processos `gpu` e `utility`). Uma janela minimizada ou em outro Space continua com os renderers dela e não é encerrada. O encerramento na abertura do próximo `role console` usa a mesma regra.
+- Ao atualizar, um vigia da versão anterior que já estava rodando ficava com a trava e mantinha o defeito antigo. O `role console` agora encerra o vigia de outra versão e sobe o da atual. O vigia grava a versão dele na trava (`~/.config/roleroster/browser/.vigia.lock`).
+
 ## [1.5.1] - 2026-12-03
 
 ### Corrigido
