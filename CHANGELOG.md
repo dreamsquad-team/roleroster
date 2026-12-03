@@ -4,6 +4,8 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.5.0] - 2026-12-03
+
 ### Adicionado
 - `role uninstall`: remove desta máquina o que o roleroster criou, com uma lista para marcar o quê. Marcados de início: a configuração (o `.env`, o preset, o estado e o cache), o token do cofre, o bloco do shell, os arquivos da AWS do roleroster, os logins guardados pelo Granted e o pacote, que sai por último pelo `pipx` ou pelo `uv` (no Windows, o comando fica para você rodar). Desmarcados: o Granted e a AWS CLI, que saem quando foi o roleroster que os instalou ou quando vieram do Homebrew ou do `winget`. Mostra o que vai sair e pede confirmação, com "Não" de padrão. O `uninstall` do Granted continua em `role granted uninstall`.
 - `role clean-setup`: apaga a configuração inteira para começar do zero com `role init`. O pacote, o Granted e a AWS CLI ficam. No fim, mostra o `role init --preset <origem>` do preset que estava instalado.
