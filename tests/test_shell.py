@@ -276,6 +276,35 @@ class CommandHelpTest(ShellTestCase):
         self.assertEqual(self.assume_calls(), ["assume -h"])
 
 
+class ForgetSetupTest(ShellTestCase):
+    """Depois do role uninstall ou do role clean-setup, o terminal esquece o que veio do .env apagado."""
+
+    def fake_roleroster(self, removes):
+        """Um `roleroster` de mentira no PATH: apaga o .env e o config, como o clean-setup, ou nao faz nada."""
+        bin_dir = Path(self.tmp.name) / "fake-bin"
+        bin_dir.mkdir(exist_ok=True)
+        fake = bin_dir / "roleroster"
+        fake.write_text('#!/bin/sh\nrm -f "$ROLEROSTER_HOME/.env" "$AWS_CONFIG_FILE"\n' if removes else "#!/bin/sh\nexit 1\n")
+        fake.chmod(0o755)
+        return {"PATH": f"{bin_dir}:{self.env['PATH']}"}
+
+    def run_command(self, command, removes):
+        (self.home / ".env").write_text("ROLEROSTER_BROWSER=chrome\n")
+        export = "set -gx AWS_PROFILE perfil-exported" if self.is_fish else "export AWS_PROFILE=perfil-exported"
+        show = 'echo "B=[$ROLEROSTER_BROWSER] C=[$AWS_CONFIG_FILE] P=[$AWS_PROFILE]"'
+        out, _ = self.sh(f"{export}; role {command}; {show}", **self.fake_roleroster(removes))
+        return out
+
+    def test_after_clean_setup_or_uninstall_the_variables_from_the_env_are_gone(self):
+        for command in ("clean-setup", "uninstall"):
+            self.config.write_text("[profile perfil]\n")
+            self.assertIn("B=[] C=[] P=[]", self.run_command(command, removes=True), command)
+
+    def test_a_cancelled_clean_setup_changes_nothing_in_the_terminal(self):
+        out = self.run_command("clean-setup", removes=False)
+        self.assertIn(f"B=[chrome] C=[{self.config}] P=[perfil-exported]", out)
+
+
 class CompletionTest(ShellTestCase):
     """O Tab do role: comandos, flags e os nomes dos perfis do config."""
 

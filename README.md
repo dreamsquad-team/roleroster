@@ -198,7 +198,7 @@ Use `--shell bash`, `--shell zsh` ou `--shell fish` para escolher, `--rc <arquiv
 role sso
 ```
 
-Na primeira vez o roleroster conduz a configuração em 6 passos e leva cerca de 2 minutos: onde gravar os perfis, acesso SSO, navegador, Confluence, squads e de quanto em quanto tempo buscar no Confluence. Ele só pergunta o que não dá para adivinhar. Os arquivos da AWS ficam isolados (`config_roleroster` e `credentials_roleroster`) a menos que você escolha outros. Para mudar valores que usam o padrão, rode `role setup --advanced`.
+Na primeira vez o roleroster conduz a configuração em 6 passos e leva cerca de 2 minutos. Nada é gravado até o último passo: se você cancelar (Ctrl-C), a próxima tentativa começa do zero. Os passos: onde gravar os perfis, acesso SSO, navegador, Confluence, squads e de quanto em quanto tempo buscar no Confluence. Ele só pergunta o que não dá para adivinhar. Os arquivos da AWS ficam isolados (`config_roleroster` e `credentials_roleroster`) a menos que você escolha outros. Para mudar valores que usam o padrão, rode `role setup --advanced`.
 
 Os comandos `sso`, `console` e `assume` mudam o terminal atual, por isso vivem numa função de shell. Eles só existem depois do `role init` e de um terminal novo.
 
@@ -250,6 +250,7 @@ role console [termos]   sincroniza, escolhe o perfil com busca e abre o console
 role sso -              volta ao perfil usado antes do último (também no console)
 role assume <perfil>    o assume do Granted, neste terminal
 role sync | cache-time | squads | setup | status | browser | token | notices | doctor | preset | init
+role clean-cache | clean-setup | uninstall   limpa ou remove (veja Limpar ou remover)
 role granted <comando>  qualquer comando do Granted; o que não for do roleroster também vai para ele
 role -h                 esta ajuda; role sso -h e role console -h mostram as opções de cada um
 role -v                 a versão do roleroster e a do Granted
@@ -316,22 +317,29 @@ Para testar sem encostar nos seus arquivos, aponte tudo para uma pasta temporár
 
 Atualize o pacote pelo mesmo gerenciador que instalou (`uv tool upgrade roleroster` ou `pipx upgrade roleroster`). Na primeira execução depois do upgrade, o roleroster atualiza sozinho o script de shell e avisa para abrir um terminal novo.
 
-## Remover
+## Limpar ou remover
 
-1. Tire o roleroster do shell: `role init --uninstall`. O `.env` e o estado ficam.
-2. Desinstale o pacote: `uv tool uninstall roleroster`, `pipx uninstall roleroster` ou apague o ambiente virtual.
-3. Apague os arquivos, se quiser começar do zero: `rm -rf ~/.config/roleroster ~/.aws/config_roleroster ~/.aws/credentials_roleroster`.
+Três comandos, do mais leve para o mais forte. Todos mostram o que vai sair antes de fazer, e `--yes` pula a pergunta.
 
-   No Windows, no PowerShell: `Remove-Item -Recurse -Force $env:APPDATA\roleroster, ~\.aws\config_roleroster, ~\.aws\credentials_roleroster`.
-4. Apague o token do cofre.
+```sh
+role clean-cache     # o login não funciona mais: limpa a sessão e os logins guardados
+role clean-setup     # a configuração quebrou: apaga tudo para começar do zero com role init
+role uninstall       # remove o roleroster e o que ele criou, escolhendo o quê
+```
 
-   macOS: `security delete-generic-password -s roleroster -a confluence-token`
+| Comando | O que sai | O que fica |
+|---|---|---|
+| `role clean-cache` | a sessão compartilhada entre os terminais, as credenciais `-exported`, o cache do sync e os tokens SSO e as credenciais em cache do Granted | toda a configuração. O próximo `role sso` pede o login de novo |
+| `role clean-setup` | o `.env`, o preset, o estado, o token do cofre, o bloco do shell, os arquivos da AWS do roleroster e os logins guardados pelo Granted | o pacote, o Granted e a AWS CLI. Depois, `role init` (ou `role init --preset <origem>`) e `role sso` |
+| `role uninstall` | o que você marcar: os itens do `clean-setup` (marcados), o Granted e a AWS CLI (desmarcados) e o pacote (marcado, por último) | o que você desmarcar |
 
-   Linux: `secret-tool clear service roleroster username confluence-token`
+O config da AWS do roleroster (`~/.aws/config_roleroster`) sai inteiro, inclusive os perfis que você escreveu à mão na seção MANUAL: num problema de configuração, ele pode ser justamente a causa. Se no onboarding você escolheu o `~/.aws/config` (ou outro caminho), ele não é só do roleroster: vai para um backup ao lado (`config.roleroster-<data>.bak`), que nenhuma ferramenta lê, e do arquivo de credenciais saem só as `-exported`. Suas chaves ficam.
 
-   Windows: `python -c "import keyring; keyring.delete_password('roleroster', 'confluence-token')"`
+O `role uninstall` remove o Granted e a AWS CLI quando foi o roleroster que os instalou (em `~/.local/bin`, `~/.local/aws-cli` e `%LOCALAPPDATA%\roleroster\bin`) ou quando vieram do Homebrew ou do `winget`. Instalados de outro jeito, ele só avisa. O pacote sai por último, pelo `pipx` ou pelo `uv`. No Windows, um programa não apaga a si mesmo enquanto roda, então o `role uninstall` termina mostrando o `pipx uninstall roleroster` para você rodar. Instalado com `pip` num ambiente virtual, apague a pasta dele e os links `role` e `roleroster`.
 
-O roleroster não remove o Granted nem a AWS CLI. Para o Granted instalado por ele em `~/.local/bin`, apague `granted`, `assume`, `assume.fish` e `assumego` dessa pasta. Para a AWS CLI instalada por ele no Linux, apague `~/.local/aws-cli` e os links `aws` e `aws_completer` em `~/.local/bin`. Com Homebrew, `brew uninstall granted awscli`. No Windows, apague `%LOCALAPPDATA%\roleroster\bin` (o Granted) e, se instalou pelo `winget`, rode `winget uninstall Amazon.AWSCLI`.
+O `role uninstall` não volta a política de execução do PowerShell, que é uma configuração do Windows e pode servir a outros scripts seus. Se você usou `role init --rc <arquivo>`, rode `role init --uninstall --rc <arquivo>` para tirar o bloco desse arquivo. Depois de qualquer um dos três, abra um terminal novo.
+
+`role init --uninstall` continua existindo e tira só o bloco do shell.
 
 ## Problemas comuns
 
@@ -359,6 +367,10 @@ Se já instalou a antiga, use `pipx install --force ...` ou `uv tool install --r
 No Windows, `A execução de scripts foi desabilitada neste sistema` ao abrir o PowerShell. A política de scripts do Windows PowerShell é `Restricted` e o perfil com o `role` não carrega. Rode `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` (o `role init` e o `role doctor --fix` também oferecem isso) e abra um terminal novo. Se uma regra da organização controla a política, peça ao TI para liberar scripts locais.
 
 No Windows, `o termo 'role' não é reconhecido`. Abra um PowerShell (não o Prompt de Comando, que não é suportado), rode `pipx ensurepath` e abra um terminal novo. Se o `role` existir mas o `role sso` disser que precisa do shell, rode `role init`.
+
+O `role sso` continua falhando no login mesmo com o config certo. Os logins guardados podem ser de uma tentativa anterior (um role errado, por exemplo): o Granted guarda as credenciais pelo nome do perfil, e corrigir o config não as invalida. Rode `role clean-cache` e tente de novo.
+
+A configuração ficou confusa (uma tentativa sem o preset e outra com ele, um perfil base errado). Rode `role clean-setup` e depois `role init --preset <origem>`. Uma configuração cancelada no meio (Ctrl-C) não grava nada, então a próxima tentativa começa do zero. Quando você instala um preset depois de já ter configurado, o roleroster avisa o que as suas respostas mudam em relação a ele, porque elas valem mais que o preset.
 
 Qualquer outro caso: rode `role doctor`. Ele confere a instalação, a configuração e o Confluence, e `role doctor --fix` aplica os consertos automáticos. Com `--online`, ele também testa o token no Confluence.
 

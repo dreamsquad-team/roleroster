@@ -42,6 +42,7 @@ from pathlib import Path
 from . import awsconfig as sync
 from . import (
     browsers,
+    cleanup,
     confluence,
     doctor,
     granted,
@@ -51,6 +52,7 @@ from . import (
     paths,
     preset,
     settings,
+    staging,
     synccache,
     ui,
 )
@@ -208,8 +210,9 @@ def cmd_squads(args, console=None):
         return 1
     confluence.REQUEST_TIMEOUT = SYNC_TIMEOUT
     try:
-        onboarding.ensure_ready(console, need_squads=False)
-        with_token_renewal(console, lambda: onboarding.choose_squads(console))
+        with staging.transaction():  # cancelado no meio, nada e gravado
+            onboarding.ensure_ready(console, need_squads=False)
+            with_token_renewal(console, lambda: onboarding.choose_squads(console))
     except ConfluenceError as error:
         warn(ui.fail_line(f"Squads não alterados: {error}"))
         return 1
@@ -228,11 +231,12 @@ def cmd_setup(args, console=None):
         warn(ui.fail_line("O setup exige um terminal interativo."))
         return 1
     try:
-        onboarding.ensure_ready(console, need_squads=False, advanced=advanced)
-        onboarding.ensure_initial_section(console, confluence.ENV_PATH, force=True, advanced=advanced)
-        if advanced:
-            root = onboarding.ask_root_id(console, settings.from_user_or_preset("root_id"))
-            confluence.save_env({"CONFLUENCE_ROOT_ID": root}, path=confluence.ENV_PATH)
+        with staging.transaction():  # cancelado no meio, nada e gravado
+            onboarding.ensure_ready(console, need_squads=False, advanced=advanced)
+            onboarding.ensure_initial_section(console, confluence.ENV_PATH, force=True, advanced=advanced)
+            if advanced:
+                root = onboarding.ask_root_id(console, settings.from_user_or_preset("root_id"))
+                confluence.save_env({"CONFLUENCE_ROOT_ID": root}, path=confluence.ENV_PATH)
     except ConfluenceError as error:
         warn(ui.fail_line(f"Setup interrompido: {error}"))
         return 1
@@ -273,13 +277,16 @@ def cmd_preset(args, console=None):
         console.summary("Preset instalado", preset.describe({"values": values, "profiles": extra}))
         return 0
     try:
-        installed = preset.install_with_confirmation(console, source, assume_yes=args.yes, update=args.update)
+        change = preset.prepare(console, source, assume_yes=args.yes, update=args.update)
     except preset.PresetError as error:
         warn(ui.fail_line(str(error)))
         return 1
-    if not installed:
+    if change is None:
         warn(ui.note_line("Nada foi instalado."))
         return 1
+    preset.apply(console, change)
+    if not change.unchanged:
+        onboarding.warn_preset_conflicts(console, change.parsed["values"], change.source)
     return 0
 
 
@@ -324,6 +331,21 @@ def cmd_cache_time(args, console=None):
     if console.interactive():
         onboarding.ask_sync_cache(console, confluence.ENV_PATH)
     return 0
+
+
+def cmd_uninstall(args, console=None):
+    """Escolhe o que remover do que o roleroster criou e remove (veja cleanup.py)."""
+    return cleanup.uninstall(console or ui.make_console(), assume_yes=args.yes)
+
+
+def cmd_clean_setup(args, console=None):
+    """Apaga a configuracao inteira para o proximo role init comecar do zero."""
+    return cleanup.clean_setup(console or ui.make_console(), assume_yes=args.yes)
+
+
+def cmd_clean_cache(args, console=None):
+    """Limpa a sessao, as credenciais exportadas, o cache do sync e os logins guardados pelo Granted."""
+    return cleanup.clean_cache(console or ui.make_console(), assume_yes=args.yes)
 
 
 def cmd_doctor(args, console=None):
@@ -762,6 +784,22 @@ def build_parser():
     doctor_parser.add_argument("-f", "--fix", action="store_true", help="aplica os consertos automáticos")
     doctor_parser.add_argument("-o", "--online", action="store_true", help="testa o token no Confluence")
     doctor_parser.set_defaults(run=cmd_doctor)
+    yes_help = "não pergunta"
+    uninstall_parser = command("uninstall", "Remove o que o roleroster criou nesta máquina: escolha o quê (a configuração, "
+                                            "o shell, os arquivos da AWS, os logins do Granted, o Granted, a AWS CLI "
+                                            "e o pacote). O config da AWS do roleroster sai inteiro, com a seção MANUAL.")
+    uninstall_parser.add_argument("-y", "--yes", action="store_true", help="remove os itens marcados por padrão, sem perguntar")
+    uninstall_parser.set_defaults(run=cmd_uninstall)
+    clean_setup = command("clean-setup", "Apaga a configuração inteira (o .env, o preset, o token, o shell, os arquivos "
+                                         "da AWS do roleroster, inclusive a seção MANUAL, e os logins do Granted) para "
+                                         "começar do zero com role init. O pacote, o Granted e a AWS CLI ficam.")
+    clean_setup.add_argument("-y", "--yes", action="store_true", help=yes_help)
+    clean_setup.set_defaults(run=cmd_clean_setup)
+    clean_cache = command("clean-cache", "Limpa a sessão compartilhada, as credenciais exportadas, o cache do sync e "
+                                         "os logins guardados pelo Granted. O próximo role sso pede o login de novo; "
+                                         "a configuração não muda.")
+    clean_cache.add_argument("-y", "--yes", action="store_true", help=yes_help)
+    clean_cache.set_defaults(run=cmd_clean_cache)
 
     save = command("session-save")
     save.add_argument("profile")
@@ -800,7 +838,7 @@ def main(argv=None):
     try:
         code = args.run(args)
     except (KeyboardInterrupt, EOFError):
-        warn("\n" + ui.note_line("Cancelado."))
+        warn("\n" + ui.note_line("Cancelado. Nada da configuração foi gravado." if staging.discarded() else "Cancelado."))
         code = EXIT_CANCELLED
     return code
 

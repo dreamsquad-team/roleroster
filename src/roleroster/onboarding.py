@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 
 from . import awsconfig as sync
-from . import browsers, confluence, granted, settings, synccache, vault
+from . import browsers, confluence, granted, settings, staging, synccache, vault
 from .confluence import ConfluenceAuthError, ConfluenceError
 from .ui import plural
 
@@ -80,7 +80,7 @@ def tilde(path):
 def seed_config(console, target):
     """Arquivo novo nao tem sso-session nem perfis base: oferece copiar do config padrao."""
     standard = aws_dir() / "config"
-    if target.exists() or not standard.exists() or standard.resolve() == target.resolve():
+    if staging.exists(target) or not standard.exists() or standard.resolve() == target.resolve():
         return
     before, after = sync.split_managed(standard.read_text(encoding="utf-8"))
     seed = before + (after or "")
@@ -88,12 +88,12 @@ def seed_config(console, target):
         return  # nada escrito a mao para copiar
     if not console.confirm("Copiar do seu ~/.aws/config o que foi escrito à mão (sem os perfis do roleroster)?"):
         return
-    sync.write_atomic(target, seed)
+    staging.write_text(target, seed)
     console.ok(f"Copiado para {tilde(target)} (o ~/.aws/config não foi alterado)")
 
 
 def base_exists(config, name):
-    return config.exists() and any(p["profile"] == name for p in confluence.parse_profiles(config.read_text(encoding="utf-8")))
+    return any(p["profile"] == name for p in confluence.parse_profiles(staging.read_text(config)))
 
 
 def render_initial_section(session, start_url, sso_region, region, profiles):
@@ -212,7 +212,7 @@ def ask_initial_section(console, config, path, advanced=False):
         profiles += ask_extra_profiles(console)
 
     section = render_initial_section(session, start_url, sso_region, region, profiles)
-    sync.write_atomic(config, insert_initial_section(config.read_text(encoding="utf-8") if config.exists() else "", section))
+    staging.write_text(config, insert_initial_section(staging.read_text(config), section))
     confluence.save_env({"ROLEROSTER_SOURCE_PROFILE": base_name}, path=path)
     console.ok(f"Perfil base {base_name} criado ({region}, role {role})")
 
@@ -313,8 +313,11 @@ def ask_browser(console, path):
         if mode == "profile":
             profile_name = console.ask("Nome do perfil do navegador", default=browsers.DEFAULT_PROFILE_NAME)
 
-    if not granted.set_browsers(key, executable, sso_browser[2]):
-        console.fail("O Granted não está instalado; instale e rode role browser para aplicar a escolha.")
+    def apply_to_granted():
+        if not granted.set_browsers(key, executable, sso_browser[2]):
+            console.fail("O Granted não está instalado; instale e rode role browser para aplicar a escolha.")
+
+    staging.defer(apply_to_granted)
     confluence.save_env({
         "ROLEROSTER_BROWSER": key,
         "ROLEROSTER_BROWSER_PATH": executable,
@@ -356,6 +359,68 @@ def ask_sync_cache(console, path):
         default=default,
     )
     console.ok(save_sync_cache(values[picked], path))
+
+
+PRESET_LABELS = {
+    "sso_start_url": "Portal SSO", "sso_session": "Sessão SSO", "sso_region": "Região do SSO", "region": "Região",
+    "base_profile": "Perfil base", "base_account_id": "Conta do perfil base", "base_role": "Role do perfil base",
+    "extra_role": "Role dos perfis extras", "confluence_url": "Confluence", "root_id": "Pasta raiz",
+    "role_section": "Seção dos perfis", "inactive_prefix": "Prefixo dos inativos", "sync_cache": "Busca no Confluence",
+}
+
+
+def config_sections(text):
+    """{secao: {chave: valor}} de um config da AWS (as chaves em minusculas). Para conferir o que foi respondido."""
+    sections, current = {}, None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = sections.setdefault(" ".join(line[1:-1].split()), {})
+            continue
+        key, sep, value = line.partition("=")
+        if current is not None and sep:
+            current[key.strip().lower()] = value.strip()
+    return sections
+
+
+def preset_conflicts(values, env_path=None):
+    """O que a configuracao atual responde diferente do preset: [(rotulo, atual, o do preset)].
+
+    O que a pessoa respondeu vale mais que o preset, entao instalar um preset depois de configurar sem ele nao muda
+    essas respostas. Confere o .env e o perfil base do config da AWS (conta, role e portal SSO, que o onboarding
+    grava no config e nao no .env).
+    """
+    env = confluence.read_env_file(env_path or confluence.ENV_PATH)
+    found = []
+    for key, wanted in values.items():
+        current = env.get(settings.ENV_VARS[key], "")
+        if current and current != wanted:
+            found.append((PRESET_LABELS.get(key, key), current, wanted))
+    config = env.get("AWS_CONFIG_FILE")
+    if not config or not Path(config).exists():
+        return found
+    sections = config_sections(Path(config).read_text(encoding="utf-8"))
+    base = env.get("ROLEROSTER_SOURCE_PROFILE") or values.get("base_profile") or settings.GENERIC["base_profile"]
+    profile = sections.get(f"profile {base}", {})
+    session = sections.get(f"sso-session {profile.get('sso_session', '')}", {})
+    for key, current in (("base_account_id", profile.get("sso_account_id")), ("base_role", profile.get("sso_role_name")),
+                         ("sso_start_url", session.get("sso_start_url") or profile.get("sso_start_url"))):
+        if key in values and current and current != values[key]:
+            found.append((PRESET_LABELS[key], current, values[key]))
+    return found
+
+
+def warn_preset_conflicts(console, values, source, env_path=None):
+    """Depois de instalar um preset: avisa o que a configuracao atual responde diferente dele e como recomecar."""
+    conflicts = preset_conflicts(values, env_path)
+    if not conflicts:
+        return
+    console.warn("A sua configuração atual vale mais que o preset nestes pontos:")
+    for label, current, wanted in conflicts:
+        console.note(f"{label}: {current} (o preset diz {wanted})")
+    console.note(f"Para usar só o preset: role clean-setup e depois role init --preset {source}")
 
 
 def normalize_base_url(text):
@@ -407,8 +472,17 @@ def recheck_email(console, email, path):
 def store_token(console, token, path):
     """Guarda o token no cofre do sistema; sem cofre, no .env (permissao 600).
 
-    Guardado no cofre, o token sai do .env, para nao ficar nos dois lugares.
+    Guardado no cofre, o token sai do .env, para nao ficar nos dois lugares. Numa configuracao em passos
+    (staging.transaction), so e guardado no fim; ate la fica na memoria deste processo, para a escolha dos squads.
     """
+    if staging.active() is not None:
+        os.environ["CONFLUENCE_TOKEN"] = token
+        staging.defer(lambda: _store_token_now(console, token, path))
+        return
+    _store_token_now(console, token, path)
+
+
+def _store_token_now(console, token, path):
     if vault.set_token(token):
         confluence.save_env({}, remove=("CONFLUENCE_TOKEN",), path=path)
         console.note(f"Token guardado no {vault.name()}.")
@@ -542,8 +616,17 @@ def sso_step_needed(missing_files):
 def ensure_ready(console, need_squads=True, path=confluence.ENV_PATH, advanced=False):
     """Garante que o .env esteja completo, perguntando so o que faltar.
 
-    Fora de um terminal interativo nao pergunta: levanta ConfluenceError.
+    Fora de um terminal interativo nao pergunta: levanta ConfluenceError. Tudo o que a configuracao responde
+    so e gravado no fim (staging.transaction): cancelada no meio, nada fica gravado.
     """
+    with staging.transaction():
+        summary = _ensure_ready(console, need_squads, path, advanced)
+    if summary is not None:
+        show_summary(console, summary)
+
+
+def _ensure_ready(console, need_squads, path, advanced):
+    """O corpo do ensure_ready. Devolve os squads escolhidos se a configuracao foi completa (para o resumo)."""
     confluence.load_env_file(path)
     migrate_legacy(path)
     missing_files = [key for key in FILE_KEYS if not os.environ.get(key)]
@@ -565,7 +648,7 @@ def ensure_ready(console, need_squads=True, path=confluence.ENV_PATH, advanced=F
         if missing_cache:
             steps.begin("cache")
             ask_sync_cache(console, path)
-        return
+        return None
     if not console.interactive():
         raise ConfluenceError(f"faltando no .env: {', '.join(missing)} (rode role sso em um terminal para configurar)")
 
@@ -608,8 +691,7 @@ def ensure_ready(console, need_squads=True, path=confluence.ENV_PATH, advanced=F
     if missing_cache:
         steps.begin("cache")
         ask_sync_cache(console, path)
-    if len(titles) > 1:
-        show_summary(console, chosen)
+    return chosen if len(titles) > 1 else None
 
 
 def show_summary(console, chosen_squads):

@@ -39,7 +39,7 @@ import urllib.request
 from collections import Counter
 from html.parser import HTMLParser
 
-from . import paths, settings, vault
+from . import paths, settings, staging, vault
 
 ENV_PATH = paths.env_file()
 REQUEST_TIMEOUT = 30  # segundos; quem chama no terminal reduz
@@ -468,12 +468,34 @@ def _env_key(line):
     return key if sep and re.fullmatch(r"[A-Z_][A-Z0-9_]*", key) else None
 
 
+def read_env_file(path=ENV_PATH):
+    """{chave: valor} do .env, sem tocar no ambiente ({} se ele nao existe)."""
+    values = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        key = _env_key(line)
+        if key:
+            values[key] = line.split("=", 1)[1].strip().strip("'\"")
+    return values
+
+
 def save_env(updates, remove=(), path=ENV_PATH):
     """Grava variaveis no .env (permissao 600) e tambem no ambiente deste processo.
 
     Troca o valor onde a variavel ja existe, acrescenta o que for novo e apaga
-    as de `remove`. O resto do arquivo fica como esta.
+    as de `remove`. O resto do arquivo fica como esta. Dentro de uma configuracao em
+    passos (staging.transaction) so muda o ambiente: o arquivo e gravado no fim.
     """
+    transaction = staging.active()
+    if transaction is not None:
+        transaction.stage_env(path, updates, remove)
+        os.environ.update(updates)
+        for key in remove:
+            os.environ.pop(key, None)
+        return
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     written = set()
     result = []

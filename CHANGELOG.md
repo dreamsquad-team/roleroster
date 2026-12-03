@@ -4,6 +4,20 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+### Adicionado
+- `role uninstall`: remove desta máquina o que o roleroster criou, com uma lista para marcar o quê. Marcados de início: a configuração (o `.env`, o preset, o estado e o cache), o token do cofre, o bloco do shell, os arquivos da AWS do roleroster, os logins guardados pelo Granted e o pacote, que sai por último pelo `pipx` ou pelo `uv` (no Windows, o comando fica para você rodar). Desmarcados: o Granted e a AWS CLI, que saem quando foi o roleroster que os instalou ou quando vieram do Homebrew ou do `winget`. Mostra o que vai sair e pede confirmação, com "Não" de padrão. O `uninstall` do Granted continua em `role granted uninstall`.
+- `role clean-setup`: apaga a configuração inteira para começar do zero com `role init`. O pacote, o Granted e a AWS CLI ficam. No fim, mostra o `role init --preset <origem>` do preset que estava instalado.
+- `role clean-cache`: limpa a sessão compartilhada, as credenciais `-exported`, o cache do sync e os tokens SSO e as credenciais em cache do Granted (`granted sso-tokens clear --all` e `granted cache clear --all`). O próximo `role sso` pede o login de novo, e a configuração não muda.
+- Depois de instalar um preset (`role preset` ou `role init --preset`), o roleroster avisa o que a configuração atual responde diferente dele (o perfil base, a conta, o role e o portal SSO) e sugere o `role clean-setup`, porque as respostas valem mais que o preset.
+
+### Alterado
+- O `role uninstall` e o `role clean-setup` apagam o config da AWS do roleroster inteiro, inclusive os perfis escritos à mão na seção MANUAL. Um config que não é só do roleroster (o `~/.aws/config` ou outro caminho escolhido) vai para um backup ao lado, e do arquivo de credenciais dele saem só as `-exported`.
+- Depois do `role uninstall` e do `role clean-setup`, o terminal atual esquece as variáveis que vieram do `.env` apagado (os arquivos da AWS e as preferências do navegador), para a configuração seguinte não pular passos.
+
+### Corrigido
+- Uma configuração cancelada no meio (Ctrl-C, ou três respostas inválidas) gravava o que já tinha sido respondido. Uma segunda tentativa, por exemplo com um preset, não perguntava de novo e mantinha as respostas da primeira, como um role errado no perfil base. Agora a configuração em passos (o primeiro `role sso`, o `role setup` e o `role squads`) só grava no fim: o `.env`, o config da AWS, o token e o navegador do Granted.
+- O `role init` cancelado no meio gravava o preset já aceito, e um Ctrl-C mostrava um traceback. Agora o preset e o bloco do shell só são gravados no fim, e o cancelamento só avisa.
+
 ## [1.4.0] - 2026-12-01
 
 ### Alterado

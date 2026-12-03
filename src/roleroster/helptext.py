@@ -55,6 +55,11 @@ SECTIONS = (
         ("doctor [-f] [-o]", "confere a instalação e a configuração (-f conserta, -o testa o token)"),
         ("init", "liga o roleroster no seu shell (role init -h)"),
     )),
+    ("Manutenção", "", (
+        ("clean-cache", "limpa a sessão, as credenciais e os logins do Granted"),
+        ("clean-setup", "apaga a configuração para começar do zero com role init"),
+        ("uninstall", "remove o roleroster e o que ele criou, escolhendo o quê"),
+    )),
     ("Granted", "", (
         ("granted <comando>", "executa o comando do Granted (inclusive o doctor e o cache dele)"),
         ("<outro comando>", "o que não for do roleroster vai para o Granted"),

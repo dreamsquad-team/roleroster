@@ -549,6 +549,31 @@ class InitPresetTest(unittest.TestCase):
         self.assertFalse(self.rc.exists())
         self.assertEqual(preset.load_installed(), {})
 
+    def test_cancelling_after_accepting_the_preset_installs_neither_the_preset_nor_the_shell(self):
+        """O preset aceito so e gravado no fim do role init: Ctrl-C na pergunta do Granted nao deixa meio caminho."""
+        for prompt in ("granted_install", "awscli_install"):
+            with mock.patch.object(getattr(init, prompt), "offer", side_effect=KeyboardInterrupt):
+                code, _, err = self.run_init("--preset", str(self.source), "--yes")
+            self.assertEqual(code, 130, prompt)
+            self.assertIn("cancelado. O preset e o shell ficaram como estavam", err)
+            self.assertEqual(preset.load_installed(), {}, prompt)
+            self.assertIsNone(preset.installed_source(), prompt)
+            self.assertFalse(self.rc.exists(), prompt)
+
+    def test_after_installing_the_preset_it_warns_what_the_current_answers_override(self):
+        home = Path(os.environ["ROLEROSTER_HOME"])
+        home.mkdir(parents=True, exist_ok=True)
+        env_file = home / ".env"
+        self.addCleanup(env_file.unlink, missing_ok=True)
+        env_file.write_text("ROLEROSTER_SOURCE_PROFILE=roleroster-base\n")
+        with mock.patch.object(init.onboarding.confluence, "ENV_PATH", env_file), \
+                mock.patch.object(init.granted_install, "offer", return_value=True), \
+                mock.patch.object(init.awscli_install, "offer", return_value=True):
+            code, _, err = self.run_init("--preset", str(self.source), "--yes")
+        self.assertEqual(code, 0)
+        self.assertIn("Perfil base: roleroster-base (o preset diz ACME)", err)
+        self.assertIn(f"role clean-setup e depois role init --preset {self.source}", err)
+
 
 class NoCompanyDataInThePackageTest(unittest.TestCase):
     """A lib e publica: nenhum dado de empresa pode voltar para o pacote (so para o preset da empresa)."""
