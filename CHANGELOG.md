@@ -4,6 +4,11 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.5.3] - 2026-12-03
+
+### Corrigido
+- O vigia do Chrome do `role console` só agia numa instância com mais de 60 s de vida, então fechar a janela logo depois de abrir deixava o ícone na Dock por uns 75 s. Agora o vigia age numa instância com mais de 15 s (as 3 leituras seguidas, uns 15 s, já cobrem uma janela ainda abrindo), e o ícone sai uns 15 a 30 s depois de fechar, mesmo logo após abrir. O encerramento na abertura do próximo `role console` continua esperando 60 s.
+
 ## [1.5.2] - 2026-12-03
 
 ### Corrigido
