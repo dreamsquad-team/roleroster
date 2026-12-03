@@ -79,9 +79,16 @@ def home_survives_a_cleared_environment(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def clean_home():
-    """Cada teste comeca com um HOME vazio."""
-    for child in _HOME.iterdir():
-        shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink()
+    """Cada teste comeca com um HOME vazio. No Windows o APPDATA e o LOCALAPPDATA ficam fora do HOME (o Granted de
+    mentira de um teste ficaria no proximo), entao tambem saem."""
+    folders = [_HOME]
+    if sys.platform == "win32":
+        folders += [Path(os.environ["APPDATA"]), Path(os.environ["LOCALAPPDATA"])]
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for child in folder.iterdir():
+            shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink()
     yield
 
 

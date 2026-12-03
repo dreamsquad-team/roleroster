@@ -124,7 +124,8 @@ class CleanupCase(unittest.TestCase):
 
 class UninstallTest(CleanupCase):
     def test_the_defaults_remove_everything_the_roleroster_created_and_keep_the_programs(self):
-        self.assertEqual(cleanup.uninstall(FakeConsole(), assume_yes=True), 0)
+        with mock.patch.object(cleanup.paths, "is_windows", return_value=False):  # no Windows o pacote fica para a pessoa
+            self.assertEqual(cleanup.uninstall(FakeConsole(), assume_yes=True), 0)
         self.assertFalse(self.home.exists())  # .env, preset, estado, cache, janelas visitantes e o script do shell
         self.assertEqual(self.zshrc.read_text(), "export EDITOR=vim\nalias ll='ls -l'\n")  # o resto do rc fica
         self.assertFalse(self.config.exists())  # inteiro, inclusive a secao MANUAL
