@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import paths
+from . import __version__, paths
 
 BROWSERS = (
     ("chrome", "Google Chrome"),
@@ -50,11 +50,15 @@ WATCH_INTERVAL = 5  # s entre duas conferencias do vigia
 WATCH_QUIET = 3  # leituras seguidas sem janela (e sem instancia, para o vigia sair) antes de agir: 15 s
 WATCH_MAX_FAILURES = 20  # leituras seguidas que falharam (ps ou janelas): o vigia desiste
 WATCH_LOCK = ".vigia.lock"
+WATCH_CODE = "import sys; from roleroster import browsers; sys.exit(browsers.watch(sys.argv[1]))"
 
-# Lista as janelas do sistema (so leitura, sem permissao): total e donos (PID) das janelas de verdade.
+# Lista as janelas visiveis do sistema (so leitura, sem permissao): total e donos (PID) das janelas de verdade.
+# Nao serve a lista completa (kCGWindowListOptionAll): o macOS guarda nela uma janela fantasma, de tamanho normal e fora
+# da tela, para cada janela que o Chrome fechou, e ela nao se distingue de uma minimizada ou de outro Space.
 LIST_WINDOWS = """
 ObjC.import("CoreGraphics");
-const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, $.kCGNullWindowID)));
+const list = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID);
+const all = ObjC.deepUnwrap(ObjC.castRefToObject(list));
 const real = all.filter(w => w.kCGWindowLayer === 0 && Math.min(w.kCGWindowBounds.Width, w.kCGWindowBounds.Height) >= MIN_SIDE);
 JSON.stringify({total: all.length, owners: real.map(w => w.kCGWindowOwnerPID)});
 """.replace("MIN_SIDE", str(REAL_WINDOW))
@@ -179,10 +183,12 @@ def cleanup_old(base=None, max_age=GUEST_MAX_AGE, now=None):
     return removed
 
 
-def guest_instances(base=None):
-    """{pid: pasta} das instancias do navegador abertas com uma pasta visitante do roleroster (None se nao deu para listar).
+def guest_processes(base=None):
+    """({pid: pasta}, {pastas com renderer}) das instancias visitantes do roleroster; None se nao deu para listar.
 
-    So o processo principal conta: os auxiliares (--type=renderer, gpu...) repetem a mesma pasta no comando.
+    So o processo principal entra no primeiro: os auxiliares (--type=renderer, gpu...) repetem a mesma pasta no comando.
+    O segundo diz quais instancias ainda tem pagina aberta: o Chrome sem nenhuma janela so tem os processos gpu e utility,
+    e uma janela minimizada ou em outro Space continua com os renderers dela.
     """
     base = base or paths.home() / "browser"
     marker = f"--user-data-dir={base}{os.sep}{GUEST_PREFIX}"
@@ -192,18 +198,27 @@ def guest_instances(base=None):
         return None
     if done.returncode:
         return None
-    listing = done.stdout
-    found = {}
-    for line in listing.splitlines():
+    found, rendering = {}, set()
+    for line in done.stdout.splitlines():
         pid, _, args = line.strip().partition(" ")
-        if pid.isdigit() and marker in args and " --type=" not in args:
-            name = args.split(marker, 1)[1].split(" ", 1)[0]
-            found[int(pid)] = base / (GUEST_PREFIX + name)
-    return found
+        if not (pid.isdigit() and marker in args):
+            continue
+        folder = base / (GUEST_PREFIX + args.split(marker, 1)[1].split(" ", 1)[0])
+        if " --type=renderer" in args:
+            rendering.add(folder)
+        elif " --type=" not in args:
+            found[int(pid)] = folder
+    return found, rendering
+
+
+def guest_instances(base=None):
+    """{pid: pasta} das instancias visitantes abertas (None se nao deu para listar)."""
+    processes = guest_processes(base)
+    return None if processes is None else processes[0]
 
 
 def window_owners():
-    """PIDs que tem uma janela de verdade (macOS). None se nao deu para saber: nesse caso ninguem e encerrado."""
+    """PIDs que tem uma janela de verdade e visivel (macOS). None se nao deu para saber: nesse caso ninguem e encerrado."""
     if sys.platform != "darwin":
         return None
     try:
@@ -225,9 +240,14 @@ def started_at(folder, default):
         return default
 
 
-def idle_guests(guests, owners, now):
-    """PIDs das instancias visitantes sem janela de verdade e abertas ha mais que GUEST_MIN_AGE."""
-    return [pid for pid, folder in guests.items() if pid not in owners and now - started_at(folder, now) >= GUEST_MIN_AGE]
+def idle_guests(guests, owners, rendering, now):
+    """PIDs das instancias visitantes sem janela, abertas ha mais que GUEST_MIN_AGE.
+
+    Sem janela e: nenhuma janela visivel (`owners`) e nenhuma pagina aberta (`rendering`). Uma janela minimizada ou em
+    outro Space nao esta visivel, mas tem renderer; o Chrome que perdeu a ultima janela nao tem nenhum.
+    """
+    return [pid for pid, folder in guests.items()
+            if pid not in owners and folder not in rendering and now - started_at(folder, now) >= GUEST_MIN_AGE]
 
 
 def reap_idle_guests(base=None, now=None):
@@ -238,13 +258,14 @@ def reap_idle_guests(base=None, now=None):
     comando leva a pasta visitante do roleroster, e so com a certeza de que nao ha janela (senao nao faz nada).
     Nao espera a saida: o navegador leva uns 5 s para fechar, e a pasta dele e apagada pela proxima limpeza.
     """
-    guests = guest_instances(base)
+    processes = guest_processes(base)
+    guests, rendering = processes or ({}, set())
     owners = window_owners() if guests else None
     if owners is None:
         return 0
     now = now if now is not None else time.time()
     reaped = 0
-    for pid in idle_guests(guests, owners, now):
+    for pid in idle_guests(guests, owners, rendering, now):
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:
@@ -288,8 +309,12 @@ def watch(base=None, interval=WATCH_INTERVAL, quiet=WATCH_QUIET, sleep=time.slee
         return 0  # ja tem um vigia
     quiet_reads, closed, empty, failures = {}, set(), 0, 0
     with lock:
+        lock.truncate(0)
+        lock.write(f"{__version__}\n")  # quem sobe um vigia de outra versao sabe se precisa trocar este
+        lock.flush()
         while True:
-            guests = guest_instances(base)
+            processes = guest_processes(base)
+            guests, rendering = (None, None) if processes is None else processes
             owners = window_owners() if guests else None
             empty = empty + 1 if guests == {} else 0
             if empty >= quiet:
@@ -301,7 +326,7 @@ def watch(base=None, interval=WATCH_INTERVAL, quiet=WATCH_QUIET, sleep=time.slee
                     return 1
             elif guests:
                 failures = 0
-                idle = idle_guests(guests, owners, now())
+                idle = idle_guests(guests, owners, rendering, now())
                 quiet_reads = {pid: quiet_reads.get(pid, 0) + 1 for pid in idle}
                 closed &= set(guests)
                 for pid, reads in quiet_reads.items():
@@ -314,17 +339,61 @@ def watch(base=None, interval=WATCH_INTERVAL, quiet=WATCH_QUIET, sleep=time.slee
             sleep(interval)
 
 
+def watcher_version(base):
+    """A versao do roleroster que o vigia da trava esta rodando ("" se ainda nao gravou ou e de antes da 1.5.2)."""
+    try:
+        return (base / WATCH_LOCK).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def watcher_pids(base):
+    """PIDs dos vigias desta pasta (so o comando que o ensure_watcher monta, com a pasta no fim)."""
+    try:
+        done = subprocess.run(["ps", "-axo", "pid=,args="], **paths.CAPTURE_TEXT, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found = []
+    for line in done.stdout.splitlines():
+        pid, _, args = line.strip().partition(" ")
+        if pid.isdigit() and WATCH_CODE in args and args.endswith(str(base)):
+            found.append(int(pid))
+    return found
+
+
+def replace_old_watcher(base, wait=3.0, sleep=time.sleep):
+    """Encerra o vigia de outra versao (um vigia antigo ficaria para sempre com o defeito dele). True se a trava ficou livre."""
+    version = watcher_version(base)
+    if not version:  # o vigia pode estar gravando agora: le de novo antes de achar que e de antes da 1.5.2
+        sleep(0.5)
+        version = watcher_version(base)
+    if version == __version__:
+        return False
+    pids = watcher_pids(base)
+    if not pids:
+        return False
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(int(wait / 0.25)):
+        if not watcher_running(base):
+            return True
+        sleep(0.25)
+    return False
+
+
 def ensure_watcher(base=None):
-    """Sobe o vigia se nao houver um (so no macOS: nos outros sistemas o navegador sai com a ultima janela)."""
+    """Sobe o vigia se nao houver um da versao atual (so no macOS: nos outros sistemas o navegador sai com a ultima janela)."""
     if sys.platform != "darwin":
         return False
     base = base or paths.home() / "browser"
-    code = "import sys; from roleroster import browsers; sys.exit(browsers.watch(sys.argv[1]))"
     try:
-        if watcher_running(base):
+        if watcher_running(base) and not replace_old_watcher(base):
             return False
         subprocess.Popen(
-            [sys.executable, "-I", "-c", code, str(base)],
+            [sys.executable, "-I", "-c", WATCH_CODE, str(base)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             **detached(),
         )
