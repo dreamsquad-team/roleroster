@@ -46,6 +46,10 @@ GUEST_PREFIX = "visitante-"
 GUEST_MIN_AGE = 60  # uma instancia recem-aberta ainda esta criando a janela: nao mexer
 REAL_WINDOW = 200  # px nas duas dimensoes: as janelas "fantasma" do macOS tem de 24 a 166 de altura
 IDLE_DIR_AGE = 300  # pasta de dados sem nenhum processo usando, parada ha mais que isto (s): e apagada
+WATCH_INTERVAL = 5  # s entre duas conferencias do vigia
+WATCH_QUIET = 3  # leituras seguidas sem janela (e sem instancia, para o vigia sair) antes de agir: 15 s
+WATCH_MAX_FAILURES = 20  # leituras seguidas que falharam (ps ou janelas): o vigia desiste
+WATCH_LOCK = ".vigia.lock"
 
 # Lista as janelas do sistema (so leitura, sem permissao): total e donos (PID) das janelas de verdade.
 LIST_WINDOWS = """
@@ -221,6 +225,11 @@ def started_at(folder, default):
         return default
 
 
+def idle_guests(guests, owners, now):
+    """PIDs das instancias visitantes sem janela de verdade e abertas ha mais que GUEST_MIN_AGE."""
+    return [pid for pid, folder in guests.items() if pid not in owners and now - started_at(folder, now) >= GUEST_MIN_AGE]
+
+
 def reap_idle_guests(base=None, now=None):
     """Encerra as instancias visitantes do roleroster que ficaram vivas sem janela. Devolve quantas.
 
@@ -235,15 +244,93 @@ def reap_idle_guests(base=None, now=None):
         return 0
     now = now if now is not None else time.time()
     reaped = 0
-    for pid, folder in guests.items():
-        if pid in owners or now - started_at(folder, now) < GUEST_MIN_AGE:
-            continue
+    for pid in idle_guests(guests, owners, now):
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:
             continue
         reaped += 1
     return reaped
+
+
+def _try_lock(base):
+    """O arquivo de trava do vigia, com a trava tomada (so POSIX). None se outro vigia ja a tem."""
+    import fcntl
+
+    handle = open(base / WATCH_LOCK, "a", encoding="utf-8")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def watcher_running(base):
+    handle = _try_lock(base)
+    if handle is None:
+        return True
+    handle.close()  # fechar solta a trava
+    return False
+
+
+def watch(base=None, interval=WATCH_INTERVAL, quiet=WATCH_QUIET, sleep=time.sleep, now=time.time):
+    """O vigia: encerra cada instancia visitante assim que ela fica sem janela. Devolve o codigo de saida.
+
+    Um so por maquina (uma trava em arquivo). Confere a cada `interval` s e so encerra uma instancia depois de
+    `quiet` leituras seguidas sem janela, para uma troca de Space ou a tela bloqueada nao a derrubar. As travas sao as
+    do reap_idle_guests: so processo da pasta visitante do roleroster, so com mais de GUEST_MIN_AGE, e nada acontece
+    se nao deu para listar os processos ou as janelas. Sai sozinho quando nao resta nenhuma instancia visitante.
+    """
+    base = Path(base) if base else paths.home() / "browser"  # o processo destacado recebe a pasta como texto
+    lock = _try_lock(base)
+    if lock is None:
+        return 0  # ja tem um vigia
+    quiet_reads, closed, empty, failures = {}, set(), 0, 0
+    with lock:
+        while True:
+            guests = guest_instances(base)
+            owners = window_owners() if guests else None
+            empty = empty + 1 if guests == {} else 0
+            if empty >= quiet:
+                return 0  # a janela que acabou de abrir ainda pode estar subindo: por isso mais de uma leitura
+            if guests is None or (guests and owners is None):
+                quiet_reads = {}  # sem leitura confiavel, as anteriores nao contam como "seguidas"
+                failures += 1
+                if failures >= WATCH_MAX_FAILURES:
+                    return 1
+            elif guests:
+                failures = 0
+                idle = idle_guests(guests, owners, now())
+                quiet_reads = {pid: quiet_reads.get(pid, 0) + 1 for pid in idle}
+                closed &= set(guests)
+                for pid, reads in quiet_reads.items():
+                    if reads >= quiet and pid not in closed:
+                        closed.add(pid)
+                        try:
+                            os.kill(pid, signal.SIGTERM)
+                        except OSError:
+                            pass
+            sleep(interval)
+
+
+def ensure_watcher(base=None):
+    """Sobe o vigia se nao houver um (so no macOS: nos outros sistemas o navegador sai com a ultima janela)."""
+    if sys.platform != "darwin":
+        return False
+    base = base or paths.home() / "browser"
+    code = "import sys; from roleroster import browsers; sys.exit(browsers.watch(sys.argv[1]))"
+    try:
+        if watcher_running(base):
+            return False
+        subprocess.Popen(
+            [sys.executable, "-I", "-c", code, str(base)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            **detached(),
+        )
+    except OSError:
+        return False
+    return True
 
 
 def open_guest(url, browser_path, base=None):
@@ -258,4 +345,5 @@ def open_guest(url, browser_path, base=None):
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         **detached(),
     )
+    ensure_watcher(base)
     return data_dir
