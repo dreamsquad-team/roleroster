@@ -17,7 +17,7 @@ import tempfile
 from importlib import resources
 from pathlib import Path
 
-from . import awscli_install, granted_install, helptext, paths, preset, ui
+from . import awscli_install, granted_install, helptext, onboarding, paths, preset, ui
 from .granted_install import tilde
 
 BEGIN = "# >>> roleroster (gerado por `role init`, nao edite) >>>"
@@ -309,6 +309,19 @@ def build_parser():
 
 
 def main(argv):
+    """O `role init`. Cancelado no meio (Ctrl-C), nao grava o preset nem o bloco do shell.
+
+    O Granted e a AWS CLI, se a pessoa aceitou instalar antes de cancelar, continuam instalados: sao programas,
+    nao configuracao, e instalar de novo nao muda nada.
+    """
+    try:
+        return _main(argv)
+    except (KeyboardInterrupt, EOFError):
+        print("\nrole init: cancelado. O preset e o shell ficaram como estavam.", file=sys.stderr)
+        return 130
+
+
+def _main(argv):
     args = build_parser().parse_args(argv)
     shell = args.shell or detect_shell()
     if shell not in SHELLS:
@@ -319,13 +332,15 @@ def main(argv):
         return 2
     rcs = [Path(args.rc).expanduser()] if args.rc else rc_paths(shell)
 
+    change = None  # o preset aceito, gravado so no fim
     if args.preset and not args.uninstall and not args.dry_run:
         try:
-            if not preset.install_with_confirmation(ui.make_console(), args.preset, assume_yes=args.yes):
-                print("role init: nada foi feito.", file=sys.stderr)
-                return 1
+            change = preset.prepare(ui.make_console(), args.preset, assume_yes=args.yes)
         except preset.PresetError as error:
             print(f"role init: {error}", file=sys.stderr)
+            return 1
+        if change is None:
+            print("role init: nada foi feito.", file=sys.stderr)
             return 1
 
     if args.uninstall:
@@ -345,14 +360,21 @@ def main(argv):
         for rc in rcs:
             print(f"# {rc}\n{block}", end="")
         return 0
-    install_script(shell)
-    written = []
+    changes = []
     for rc in rcs:
         text = read_rc(rc, shell)
         new_text = apply_block(text, block)
         if new_text != text:
-            write_text(rc, new_text, script_encoding(shell))
-            written.append(rc)
+            changes.append((rc, new_text))
+    install_script(shell)
+    for rc, new_text in changes:
+        write_text(rc, new_text, script_encoding(shell))
+    written = [rc for rc, _ in changes]
+    if change is not None:
+        console = ui.make_console()
+        preset.apply(console, change)
+        if not change.unchanged:
+            onboarding.warn_preset_conflicts(console, change.parsed["values"], change.source)
     names = ", ".join(tilde(rc) for rc in rcs)
     if not written:
         print(f"role init: {names} já estava em dia.")

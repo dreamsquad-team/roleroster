@@ -11,10 +11,12 @@ import sys
 
 from . import __version__, doctor, granted, helptext, init, paths, profiles, synccache
 
-PROFILE_COMMANDS = ("sync", "squads", "setup", "status", "browser", "notices", "token", "doctor", "preset", "cache-time")
+PROFILE_COMMANDS = ("sync", "squads", "setup", "status", "browser", "notices", "token", "doctor", "preset", "cache-time",
+                    "uninstall", "clean-setup", "clean-cache")
 INTERNAL_COMMANDS = ("session-save", "pick", "prune-exported", "open-console")  # chamados pelo script de shell
 SHELL_COMMANDS = ("sso", "console", "assume")
 # Comandos do Granted 0.40 (granted --help). O que estiver aqui vai direto para ele, sem sugestao de nome.
+# O `uninstall` e o `browser` sao do roleroster (o do Granted: role granted uninstall / role granted browser).
 GRANTED_COMMANDS = ("browser", "settings", "completion", "token", "sso-tokens", "uninstall", "sso", "credentials",
                     "credential-process", "registry", "console", "cache", "doctor", "help", "h")
 # Todas as grafias de ajuda e de versao sao do roleroster. O Granted (Go) aceita -help e -version com um traco so,
@@ -122,6 +124,9 @@ def main(argv=None):
         return needs_shell(command)
     if command == "granted":
         return run_granted(rest)
+    if command.startswith("--") and command[2:] in PROFILE_COMMANDS:  # role --clean-setup: e um comando, nao uma flag
+        print(f"role: {command} é um comando, sem os traços: role {command[2:]}", file=sys.stderr)
+        return EXIT_USAGE
     close = suggestion(command)
     if close:
         print(f"role: comando desconhecido: {command}. Você quis dizer role {close}? (role -h lista os comandos)",

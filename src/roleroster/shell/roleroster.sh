@@ -374,9 +374,24 @@ role() {
       command roleroster "$@"
       rc=$?
       # preferencias gravadas no .env passam a valer neste terminal na hora
-      case ${1:-} in browser|notices|setup) _aws_load_files ;; esac
+      case ${1:-} in
+        browser|notices|setup) _aws_load_files ;;
+        uninstall|clean-setup) _aws_forget_setup ;;
+      esac
       return $rc ;;
   esac
+}
+
+# Depois do role uninstall ou do role clean-setup: o terminal esquece o que veio do .env apagado. Sem isto, as
+# variaveis que ele exportou fariam a configuracao seguinte pular os passos (e apontariam para arquivos que sairam).
+# Se o .env continua la, nada foi apagado (cancelou): nada muda.
+_aws_forget_setup() {
+  [ -e "$_ROLE_HOME/.env" ] && return 0
+  unset ROLEROSTER_BROWSER ROLEROSTER_CONSOLE_MODE ROLEROSTER_CONSOLE_PROFILE ROLEROSTER_RENEW_NOTICES
+  [ -n "${AWS_CONFIG_FILE:-}" ] && [ ! -e "$AWS_CONFIG_FILE" ] && unset AWS_CONFIG_FILE
+  [ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ] && [ ! -e "$AWS_SHARED_CREDENTIALS_FILE" ] && unset AWS_SHARED_CREDENTIALS_FILE
+  case ${AWS_PROFILE:-} in *"$_AWS_EXPORT_SUFFIX") unset AWS_PROFILE ;; esac
+  return 0
 }
 
 # ---------------------------------------------------------------- Tab

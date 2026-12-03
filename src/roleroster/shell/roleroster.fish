@@ -421,9 +421,31 @@ function role
             switch $first
                 case browser notices setup
                     _aws_load_files
+                case uninstall clean-setup
+                    _aws_forget_setup
             end
             return $rc
     end
+end
+
+# Depois do role uninstall ou do role clean-setup: o terminal esquece o que veio do .env apagado. Sem isto, as
+# variaveis que ele exportou fariam a configuracao seguinte pular os passos (e apontariam para arquivos que sairam).
+# Se o .env continua la, nada foi apagado (cancelou): nada muda.
+function _aws_forget_setup
+    test -e $_ROLE_HOME/.env; and return 0
+    for name in ROLEROSTER_BROWSER ROLEROSTER_CONSOLE_MODE ROLEROSTER_CONSOLE_PROFILE ROLEROSTER_RENEW_NOTICES
+        set -e $name
+    end
+    if test -n "$AWS_CONFIG_FILE"; and not test -e "$AWS_CONFIG_FILE"
+        set -e AWS_CONFIG_FILE
+    end
+    if test -n "$AWS_SHARED_CREDENTIALS_FILE"; and not test -e "$AWS_SHARED_CREDENTIALS_FILE"
+        set -e AWS_SHARED_CREDENTIALS_FILE
+    end
+    if string match -q -- "*$_AWS_EXPORT_SUFFIX" "$AWS_PROFILE"
+        set -e AWS_PROFILE
+    end
+    return 0 # o `set -e` de uma variavel que nao existe deixa $status 4
 end
 
 # ---------------------------------------------------------------- Tab

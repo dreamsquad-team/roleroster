@@ -146,6 +146,21 @@ class Console:
         answer = self.ask(f"{prompt} [{hint}]").lower()
         return default if not answer else answer.startswith(("s", "y"))
 
+    def choose_many(self, prompt, options, checked):
+        """Varias opcoes de uma vez. options: (rotulo, dica); checked: as marcadas de inicio. Devolve os indices."""
+        self.say(self.INDENT + prompt)
+        for number, ((label, hint), mark) in enumerate(zip(options, checked, strict=True), 1):
+            box = "[x]" if mark else "[ ]"
+            self.say(f"{self.INDENT}  {number}) {box} {label}" + (f"  {paint(hint, 'dim')}" if hint else ""))
+        while True:
+            answer = self.ask("Números, separados por vírgula (Enter: os marcados)")
+            if not answer.strip():
+                return [index for index, mark in enumerate(checked) if mark]
+            numbers = [int(n) for n in re.split(r"[,\s]+", answer.strip()) if n.isdigit()]
+            if numbers and all(1 <= n <= len(options) for n in numbers):
+                return sorted({n - 1 for n in numbers})
+            self.fail("Use os números da lista.")
+
     def choose_squads(self, squads, selected_ids):
         """Devolve os ids marcados, ou None se o usuario cancelar."""
         if shutil.which("fzf"):
@@ -319,6 +334,19 @@ class PromptConsole(Console):
             f"{prompt}:", choices=choices, use_search_filter=True, use_jk_keys=False, use_indicator=False,
             instruction="(digite para filtrar, setas escolhem, Enter confirma)", **common,
         ))
+
+    def choose_many(self, prompt, options, checked):
+        q, common = self._questionary()
+        width = max(len(label) for label, _ in options)
+        choices = [
+            q.Choice(title=f"{label.ljust(width)}  {hint}".rstrip(), value=index, checked=mark)
+            for index, ((label, hint), mark) in enumerate(zip(options, checked, strict=True))
+        ]
+        picked = self._run(q.checkbox(prompt, choices=choices, instruction="(espaço marca, Enter confirma)", **common))
+        # o questionary ecoa "done (N selections)" (em ingles, fixo): apaga a linha, o chamador mostra o plano
+        sys.stderr.write("\033[1A\033[2K\r")
+        sys.stderr.flush()
+        return sorted(picked or [])
 
     def choose_squads(self, squads, selected_ids):
         q, common = self._questionary()

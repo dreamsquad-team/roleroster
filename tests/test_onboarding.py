@@ -607,6 +607,105 @@ class SyncCacheStepTest(EnvTestCase):
         self.assertEqual(console.summaries[0][1]["Busca"], "a cada 30 min")
 
 
+class AtomicOnboardingTest(EnvTestCase):
+    """Cancelada no meio, a configuracao nao grava nada: a proxima tentativa (com ou sem preset) comeca do zero.
+
+    O caso real: alguem configurou sem o preset, respondeu um role errado, cancelou e tentou de novo com o preset.
+    As respostas da primeira tentativa ficavam gravadas e valiam mais que o preset.
+    """
+
+    PRESET = {"sso_start_url": "https://acme.awsapps.com/start", "base_profile": "ACME", "base_account_id": "123456789012",
+              "base_role": "AssumeRole", "confluence_url": "https://acme.atlassian.net", "root_id": "4242", "sync_cache": "12h"}
+
+    def setUp(self):
+        super().setUp()
+        for key in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "ROLEROSTER_SOURCE_PROFILE", "ROLEROSTER_SYNC_CACHE"):
+            del os.environ[key]
+        patch = mock.patch.object(settings.preset, "load_installed", return_value={})
+        self.load_preset = patch.start()
+        self.addCleanup(patch.stop)
+        self.keyring = FakeKeyring()
+        patch = mock.patch.object(vault, "_keyring", lambda: self.keyring)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def cancelled_first_run(self, where):
+        """Sem preset: isolado, portal e role errados, Confluence e token. Cancela nos squads ou no ultimo passo."""
+        console = FakeConsole(choices=[0], answers=["https://errada.awsapps.com/start", "111111111111", "RoleErrado",
+                                                    "acme", "dev@acme.com", "123"], secrets=["tok"], squads_choice=["11"])
+        if where == "squads":
+            console.choose_squads = mock.Mock(side_effect=KeyboardInterrupt)
+        else:
+            console.choose = mock.Mock(side_effect=[0, KeyboardInterrupt()])  # o passo da busca no Confluence
+        with self.assertRaises(KeyboardInterrupt):
+            onboarding.ensure_ready(console, path=self.env_path)
+
+    def test_cancelling_at_any_step_writes_nothing(self):
+        for where in ("squads", "cache"):
+            self.cancelled_first_run(where)
+            self.assertFalse(self.env_path.exists(), where)
+            self.assertEqual(list(self.aws.iterdir()), [], where)  # nem o config_roleroster com o role errado
+            self.assertEqual(self.keyring.store, {}, where)  # nem o token no cofre
+            for key in ("AWS_CONFIG_FILE", "CONFLUENCE_BASE_URL", "ROLEROSTER_SOURCE_PROFILE", "CONFLUENCE_TOKEN"):
+                self.assertNotIn(key, os.environ, (where, key))
+
+    def test_the_next_try_with_a_preset_uses_the_preset(self):
+        self.cancelled_first_run("squads")
+        self.load_preset.return_value = self.PRESET
+        console = FakeConsole(choices=[0], answers=["dev@acme.com"], secrets=["tok"], squads_choice=["11"])
+        onboarding.ensure_ready(console, path=self.env_path)
+        text = (self.aws / onboarding.ISOLATED_CONFIG).read_text()
+        self.assertIn("[profile ACME]", text)
+        self.assertIn("sso_start_url = https://acme.awsapps.com/start", text)
+        self.assertIn("sso_role_name = AssumeRole", text)
+        self.assertNotIn("RoleErrado", text)
+        self.assertNotIn("errada", text)
+        self.assertEqual(self.env_lines()["ROLEROSTER_SOURCE_PROFILE"], "ACME")
+
+    def test_a_complete_run_writes_everything_and_the_token_goes_to_the_vault_last(self):
+        console = FakeConsole(choices=[0, 4], answers=["https://acme.awsapps.com/start", "123456789012", "AssumeRole",
+                                                       "acme", "dev@acme.com", "123"], secrets=["tok"], squads_choice=["11"])
+        onboarding.ensure_ready(console, path=self.env_path)
+        saved = self.env_lines()
+        for key in ("AWS_CONFIG_FILE", "CONFLUENCE_BASE_URL", "CONFLUENCE_EMAIL", "CONFLUENCE_SQUAD_IDS", "ROLEROSTER_SYNC_CACHE"):
+            self.assertIn(key, saved)
+        self.assertNotIn("CONFLUENCE_TOKEN", saved)
+        self.assertEqual(self.keyring.store, {(vault.SERVICE, vault.ACCOUNT): "tok"})
+        self.assertEqual(console.summaries[0][0], "Configuração concluída")
+
+
+class PresetConflictsTest(EnvTestCase):
+    """Depois de configurar sem preset, instalar um nao muda as respostas: o roleroster avisa o que ficou diferente."""
+
+    def setUp(self):
+        super().setUp()
+        config = self.aws / "config_roleroster"
+        config.write_text(onboarding.render_initial_section(
+            "roleroster", "https://errada.awsapps.com/start", "us-east-1", "us-east-1",
+            [{"name": "roleroster-base", "account_id": "111111111111", "role_name": "RoleErrado"}]))
+        self.env_path.write_text(f"AWS_CONFIG_FILE={config}\nROLEROSTER_SOURCE_PROFILE=roleroster-base\n")
+
+    def test_the_answers_in_the_env_and_in_the_base_profile_are_compared(self):
+        values = {"base_profile": "ACME", "base_role": "AssumeRole", "sso_start_url": "https://acme.awsapps.com/start",
+                  "base_account_id": "111111111111"}
+        found = onboarding.preset_conflicts(values, self.env_path)
+        self.assertEqual(found, [
+            ("Perfil base", "roleroster-base", "ACME"),
+            ("Role do perfil base", "RoleErrado", "AssumeRole"),
+            ("Portal SSO", "https://errada.awsapps.com/start", "https://acme.awsapps.com/start"),
+        ])  # a conta e igual: nao aparece
+
+    def test_the_warning_points_to_clean_setup(self):
+        console = FakeConsole()
+        console.warn = mock.Mock()
+        onboarding.warn_preset_conflicts(console, {"base_role": "AssumeRole"}, "repo.git#acme.toml", self.env_path)
+        console.warn.assert_called_once()
+        self.assertIn("role clean-setup e depois role init --preset repo.git#acme.toml", console.notes[-1])
+
+    def test_nothing_to_say_without_a_configuration(self):
+        self.assertEqual(onboarding.preset_conflicts({"base_role": "X"}, Path(self.tmp.name) / "nao-existe"), [])
+
+
 class FirstRunTest(EnvTestCase):
     def test_nothing_missing_means_no_prompts(self):
         self.fill(CONFLUENCE_BASE_URL="https://a.atlassian.net", CONFLUENCE_EMAIL="a@b.co",

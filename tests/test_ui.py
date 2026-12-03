@@ -218,6 +218,51 @@ class ChooseFilteredTest(unittest.TestCase):
             self.choose("\x03")
 
 
+class ChooseManyTest(unittest.TestCase):
+    """Sem o seletor do questionary (sem terminal completo), varias opcoes por numero."""
+
+    OPTIONS = [("Configuração", "~/.config/roleroster"), ("Granted", "~/.local/bin"), ("Pacote", "pipx")]
+
+    def choose(self, *answers):
+        console = ui.Console()
+        queue = list(answers)
+        console.ask = lambda prompt, default="": queue.pop(0)
+        console.say = lambda text="": None
+        console.fail = lambda text: None
+        return console.choose_many("O que remover?", self.OPTIONS, [True, False, True])
+
+    def test_enter_keeps_the_checked_ones(self):
+        self.assertEqual(self.choose(""), [0, 2])
+
+    def test_numbers_choose_exactly_those(self):
+        self.assertEqual(self.choose("2, 1"), [0, 1])
+
+    def test_invalid_numbers_are_asked_again(self):
+        self.assertEqual(self.choose("9", "x", "3"), [2])
+
+
+class ChooseManyPromptTest(unittest.TestCase):
+    """O seletor com caixas de marcar (questionary), com o teclado de verdade do prompt_toolkit."""
+
+    def choose(self, keys):
+        import questionary
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output import DummyOutput
+
+        console = ui.PromptConsole()
+        with create_pipe_input() as pipe:
+            pipe.send_text(keys)
+            common = {"input": pipe, "output": DummyOutput()}
+            with mock.patch.object(console, "_questionary", return_value=(questionary, common)):
+                return console.choose_many("O que remover?", ChooseManyTest.OPTIONS, [True, False, True])
+
+    def test_enter_keeps_the_checked_ones(self):
+        self.assertEqual(self.choose("\r"), [0, 2])
+
+    def test_space_toggles_the_option_under_the_cursor(self):
+        self.assertEqual(self.choose("\x1b[B \r"), [0, 1, 2])  # desce para o Granted e marca
+
+
 class SquadsByNumberTest(unittest.TestCase):
     """Sem fzf o seletor cai num prompt numerado."""
 

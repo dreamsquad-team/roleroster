@@ -255,6 +255,30 @@ class ShortFlagsTest(PowerShellTestCase):
         self.assertEqual(text.count("terminal"), 3)
 
 
+class ForgetSetupTest(PowerShellTestCase):
+    """Depois do role uninstall ou do role clean-setup, o terminal esquece o que veio do .env apagado."""
+
+    def run_command(self, command, removes):
+        (self.home / ".env").write_text("ROLEROSTER_BROWSER=chrome\n")
+        if removes:  # como o clean-setup: o .env e o config saem
+            fake = f"function global:_AwsProfiles {{ Remove-Item -LiteralPath '{self.home / '.env'}', '{self.config}' -Force }}\n"
+        else:  # cancelado: nada sai
+            fake = "function global:_AwsProfiles { $global:LASTEXITCODE = 1 }\n"
+        body = (fake + "$env:AWS_PROFILE = 'perfil-exported'\n" f"role {command}\n"
+                'Write-Output "B=[$env:ROLEROSTER_BROWSER] C=[$env:AWS_CONFIG_FILE] P=[$env:AWS_PROFILE]"')
+        out, _ = self.ps(body)
+        return out
+
+    def test_after_clean_setup_or_uninstall_the_variables_from_the_env_are_gone(self):
+        for command in ("clean-setup", "uninstall"):
+            self.config.write_text("[profile perfil]\n")
+            self.assertIn("B=[] C=[] P=[]", self.run_command(command, removes=True), command)
+
+    def test_a_cancelled_clean_setup_changes_nothing_in_the_terminal(self):
+        out = self.run_command("clean-setup", removes=False)
+        self.assertIn(f"B=[chrome] C=[{self.config}] P=[perfil-exported]", out)
+
+
 class CommandHelpTest(PowerShellTestCase):
     """role sso -h e role console -h mostram a ajuda do roleroster, sem sync e sem assume; role assume -h e a do Granted."""
 

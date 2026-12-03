@@ -184,6 +184,25 @@ class DispatchTest(unittest.TestCase):
         main.assert_called_once_with(["cache-time", "30m"])
         self.assertEqual([c.args[0] for c in granted.call_args_list], [["cache"], ["cache", "clear"]])
 
+    def test_uninstall_and_the_clean_commands_are_ours_not_granted(self):
+        """O Granted tem um `uninstall` (apaga a configuracao dele): o do roleroster vence; o dele e role granted uninstall."""
+        with mock.patch.object(cli.profiles, "main", return_value=0) as main, \
+                mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            for command in ("uninstall", "clean-setup", "clean-cache"):
+                run(command, "--yes")
+            run("granted", "uninstall")
+        self.assertEqual([c.args[0] for c in main.call_args_list],
+                         [["uninstall", "--yes"], ["clean-setup", "--yes"], ["clean-cache", "--yes"]])
+        granted.assert_called_once_with(["uninstall"])
+
+    def test_a_command_typed_as_a_flag_points_to_the_command(self):
+        with mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            for flag in ("--clean-setup", "--clean-cache", "--uninstall"):
+                code, _, err = run(flag)
+                self.assertEqual(code, cli.EXIT_USAGE)
+                self.assertIn(f"sem os traços: role {flag[2:]}", err)
+        granted.assert_not_called()
+
     def test_role_cache_with_a_duration_from_version_1_3_still_works(self):
         with mock.patch.object(cli.profiles, "main", return_value=0) as main:
             run("cache", "1h")

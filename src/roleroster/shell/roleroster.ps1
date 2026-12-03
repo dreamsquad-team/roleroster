@@ -386,9 +386,25 @@ function global:role {
             $code = $LASTEXITCODE
             # preferencias gravadas no .env passam a valer neste terminal na hora
             if ($first -in 'browser', 'notices', 'setup') { _AwsLoadFiles }
+            if ($first -in 'uninstall', 'clean-setup') { _AwsForgetSetup }
             $global:LASTEXITCODE = $code
         }
     }
+}
+
+# Depois do role uninstall ou do role clean-setup: o terminal esquece o que veio do .env apagado. Sem isto, as
+# variaveis que ele definiu fariam a configuracao seguinte pular os passos (e apontariam para arquivos que sairam).
+# Se o .env continua la, nada foi apagado (cancelou): nada muda.
+function global:_AwsForgetSetup {
+    if (Test-Path -LiteralPath (Join-Path $global:_RoleHome '.env')) { return }
+    foreach ($name in 'ROLEROSTER_BROWSER', 'ROLEROSTER_CONSOLE_MODE', 'ROLEROSTER_CONSOLE_PROFILE', 'ROLEROSTER_RENEW_NOTICES') {
+        Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+    }
+    foreach ($name in 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE') {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if ($value -and -not (Test-Path -LiteralPath $value)) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+    }
+    if ($env:AWS_PROFILE -and $env:AWS_PROFILE.EndsWith($global:_AwsExportSuffix)) { Remove-Item -LiteralPath 'Env:AWS_PROFILE' }
 }
 
 # ---------------------------------------------------------------- antes de cada prompt

@@ -15,6 +15,7 @@ from roleroster import (
     confluence,  # noqa: E402
     onboarding,  # noqa: E402
     profiles,  # noqa: E402
+    staging,  # noqa: E402
     synccache,  # noqa: E402
 )
 from roleroster.confluence import ConfluenceAuthError, ConfluenceError  # noqa: E402
@@ -640,6 +641,34 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
         self.assertIn("uso: role sync", err.getvalue())
         self.assertIn("role sync: erro:", err.getvalue())
+
+
+class CancelMessageTest(unittest.TestCase):
+    def run_main(self, side_effect):
+        warnings = []
+        with mock.patch.object(profiles, "build_parser") as parser, mock.patch.object(profiles, "warn", warnings.append):
+            parser.return_value.parse_args.return_value = mock.Mock(command="status", run=mock.Mock(side_effect=side_effect))
+            code = profiles.main(["status"])
+        return code, warnings
+
+    def test_a_cancelled_configuration_says_nothing_was_written(self):
+        def cancel_with_answers(args):
+            with staging.transaction():
+                confluence.save_env({"CONFLUENCE_EMAIL": "a@b.co"}, path=Path(tempfile.gettempdir()) / "nao-grava.env")
+                raise KeyboardInterrupt
+
+        code, warnings = self.run_main(cancel_with_answers)
+        self.assertEqual(code, profiles.EXIT_CANCELLED)
+        self.assertIn("Nada da configuração foi gravado", warnings[0])
+        self.assertFalse((Path(tempfile.gettempdir()) / "nao-grava.env").exists())
+
+    def test_a_plain_cancel_just_says_cancelled(self):
+        def cancel(args):
+            with staging.transaction():
+                raise KeyboardInterrupt
+
+        _, warnings = self.run_main(cancel)
+        self.assertTrue(warnings[0].strip().endswith("Cancelado."))
 
 
 class CacheCommandTest(StateCase):

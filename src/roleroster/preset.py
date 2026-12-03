@@ -344,18 +344,28 @@ def show_changes(console, old, new, limit=40):
         console.note(f"... e mais {len(lines) - limit} linhas")
 
 
-def install_with_confirmation(console, source, assume_yes=False, update=False):
-    """Mostra o que o preset define, pede confirmacao e instala. Devolve True se instalou.
+class Change:
+    """Um preset lido e aceito, ainda nao gravado (o `role init` so grava no fim, se nao for cancelado)."""
 
-    O preset aponta o portal de login: ver o que ele define antes de aceitar protege de um preset
-    desconhecido. Sem terminal, so instala com assume_yes. Com `update`, busca de novo da mesma origem
+    def __init__(self, text, source, parsed, update=False):
+        self.text, self.source, self.parsed, self.update = text, source, parsed, update
+
+    @property
+    def unchanged(self):
+        return self.parsed is None
+
+
+def prepare(console, source, assume_yes=False, update=False):
+    """Le o preset, mostra o que ele define e pede confirmacao. Devolve um Change, ou None se a pessoa recusou.
+
+    Nao grava nada (veja `apply`). O preset aponta o portal de login: ver o que ele define antes de aceitar protege
+    de um preset desconhecido. Sem terminal, so aceita com assume_yes. Com `update`, busca de novo da mesma origem
     e mostra o que mudou em relacao ao instalado; se nada mudou, nao pergunta nada.
     """
     text = read_source(source)
     previous = installed_text() if update else None
     if previous == text:
-        console.ok("O preset já está atualizado")
-        return True
+        return Change(text, source, None, update)
     parsed = parse(text)
     console.summary(f"Preset {parsed['name']}" if parsed["name"] else "Preset", describe(parsed))
     if parsed["ignored"]:
@@ -366,8 +376,25 @@ def install_with_confirmation(console, source, assume_yes=False, update=False):
         if not console.interactive():
             raise PresetError("sem terminal para confirmar; use --yes")
         if not console.confirm("Atualizar o preset?" if update else "Instalar este preset?"):
-            return False
-    install_text(text)
-    remember_source(source)
-    console.ok(("Preset atualizado" if update else "Preset instalado") + (f": {parsed['name']}" if parsed["name"] else ""))
+            return None
+    return Change(text, source, parsed, update)
+
+
+def apply(console, change):
+    """Grava o preset aceito em `prepare` e lembra a origem."""
+    if change.unchanged:
+        console.ok("O preset já está atualizado")
+        return
+    install_text(change.text)
+    remember_source(change.source)
+    name = change.parsed["name"]
+    console.ok(("Preset atualizado" if change.update else "Preset instalado") + (f": {name}" if name else ""))
+
+
+def install_with_confirmation(console, source, assume_yes=False, update=False):
+    """`prepare` e `apply` de uma vez. Devolve True se instalou (ou se ja estava atualizado)."""
+    change = prepare(console, source, assume_yes=assume_yes, update=update)
+    if change is None:
+        return False
+    apply(console, change)
     return True
