@@ -46,6 +46,7 @@ GUEST_PREFIX = "visitante-"
 GUEST_MIN_AGE = 60  # uma instancia recem-aberta ainda esta criando a janela: nao mexer
 REAL_WINDOW = 200  # px nas duas dimensoes: as janelas "fantasma" do macOS tem de 24 a 166 de altura
 IDLE_DIR_AGE = 300  # pasta de dados sem nenhum processo usando, parada ha mais que isto (s): e apagada
+WATCH_MIN_AGE = 15  # o vigia ja pode agir numa instancia com mais que isto (s): as leituras seguidas cobrem a abertura
 WATCH_INTERVAL = 5  # s entre duas conferencias do vigia
 WATCH_QUIET = 3  # leituras seguidas sem janela (e sem instancia, para o vigia sair) antes de agir: 15 s
 WATCH_MAX_FAILURES = 20  # leituras seguidas que falharam (ps ou janelas): o vigia desiste
@@ -240,14 +241,14 @@ def started_at(folder, default):
         return default
 
 
-def idle_guests(guests, owners, rendering, now):
-    """PIDs das instancias visitantes sem janela, abertas ha mais que GUEST_MIN_AGE.
+def idle_guests(guests, owners, rendering, now, min_age=GUEST_MIN_AGE):
+    """PIDs das instancias visitantes sem janela, abertas ha mais que `min_age` s.
 
     Sem janela e: nenhuma janela visivel (`owners`) e nenhuma pagina aberta (`rendering`). Uma janela minimizada ou em
     outro Space nao esta visivel, mas tem renderer; o Chrome que perdeu a ultima janela nao tem nenhum.
     """
     return [pid for pid, folder in guests.items()
-            if pid not in owners and folder not in rendering and now - started_at(folder, now) >= GUEST_MIN_AGE]
+            if pid not in owners and folder not in rendering and now - started_at(folder, now) >= min_age]
 
 
 def reap_idle_guests(base=None, now=None):
@@ -300,7 +301,7 @@ def watch(base=None, interval=WATCH_INTERVAL, quiet=WATCH_QUIET, sleep=time.slee
 
     Um so por maquina (uma trava em arquivo). Confere a cada `interval` s e so encerra uma instancia depois de
     `quiet` leituras seguidas sem janela, para uma troca de Space ou a tela bloqueada nao a derrubar. As travas sao as
-    do reap_idle_guests: so processo da pasta visitante do roleroster, so com mais de GUEST_MIN_AGE, e nada acontece
+    do reap_idle_guests: so processo da pasta visitante do roleroster, so com mais de WATCH_MIN_AGE, e nada acontece
     se nao deu para listar os processos ou as janelas. Sai sozinho quando nao resta nenhuma instancia visitante.
     """
     base = Path(base) if base else paths.home() / "browser"  # o processo destacado recebe a pasta como texto
@@ -326,7 +327,7 @@ def watch(base=None, interval=WATCH_INTERVAL, quiet=WATCH_QUIET, sleep=time.slee
                     return 1
             elif guests:
                 failures = 0
-                idle = idle_guests(guests, owners, rendering, now())
+                idle = idle_guests(guests, owners, rendering, now(), WATCH_MIN_AGE)
                 quiet_reads = {pid: quiet_reads.get(pid, 0) + 1 for pid in idle}
                 closed &= set(guests)
                 for pid, reads in quiet_reads.items():

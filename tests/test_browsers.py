@@ -198,6 +198,11 @@ class ReapTest(unittest.TestCase):
         self.assertEqual((count, killed), (0, []))
         self.assertTrue(folder.exists())
 
+    def test_the_reap_on_open_keeps_waiting_a_full_minute_even_after_the_watcher_would_act(self):
+        folder = self.folder(age=browsers.WATCH_MIN_AGE + 5)
+        count, killed = self.reap([self.main(10, folder)], owners=[])
+        self.assertEqual((count, killed), (0, []))
+
     def test_an_instance_that_just_opened_is_left_alone(self):
         folder = self.folder(age=5)
         count, killed = self.reap([self.main(10, folder)], owners=[])
@@ -344,9 +349,15 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(self.killed, [])
 
     def test_a_young_instance_is_left_alone(self):
-        guests = {10: self.folder(10, age=10)}
+        guests = {10: self.folder(10, age=browsers.WATCH_MIN_AGE - 5)}
         self.run_watch([(guests, set())] * 6)
         self.assertEqual(self.killed, [])
+
+    def test_a_window_closed_right_after_opening_is_closed_without_waiting_a_minute(self):
+        guests = {10: self.folder(10, age=browsers.WATCH_MIN_AGE + 5)}
+        self.run_watch([(guests, set())] * 3)
+        self.assertEqual([pid for pid, _ in self.killed], [10])
+        self.assertLess(browsers.WATCH_MIN_AGE, browsers.GUEST_MIN_AGE)
 
     def test_only_the_instance_without_a_window_is_closed(self):
         guests = {10: self.folder(10), 20: self.folder(20)}
