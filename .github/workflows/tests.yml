@@ -24,7 +24,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.11", "3.14"]
         include:  # os pisos do pacote, so no Ubuntu: a diferenca entre versoes do Python nao depende do sistema
-          - {os: ubuntu-latest, python: "3.9"}
+          - {os: ubuntu-24.04, python: "3.9"}  # o ubuntu-latest (26.04) nao tem build do 3.9 no setup-python
           - {os: ubuntu-latest, python: "3.10"}
     runs-on: ${{ matrix.os }}
     steps:
