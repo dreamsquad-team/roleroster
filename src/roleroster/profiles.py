@@ -45,6 +45,7 @@ from . import (
     cleanup,
     confluence,
     doctor,
+    fixes,
     granted,
     granted_install,
     helptext,
@@ -199,7 +200,19 @@ def cmd_sync(args, console=None):
     ):
         if names:
             warn(ui.note_line(f"Ignorados por {label}: {', '.join(names)}"))
+    warn_hidden_by_credentials(target)
     return 0
+
+
+def warn_hidden_by_credentials(config):
+    """Avisa quando o ~/.aws/credentials redefine um perfil do config (o Granted usa o do credentials)."""
+    try:
+        names = fixes.credentials.shadows(config)
+    except (OSError, UnicodeDecodeError):
+        return
+    if names:
+        warn(ui.note_line(f"O {fixes.credentials.shown(fixes.credentials.default_file())} define {', '.join(names)}, "
+                          "e o Granted usa essa definição no lugar da do config. Rode role fix."))
 
 
 def cmd_squads(args, console=None):
@@ -352,6 +365,12 @@ def cmd_doctor(args, console=None):
     """Confere a instalacao e a configuracao e diz como consertar."""
     confluence.load_env_file()
     return doctor.run(console or ui.make_console(), fix=args.fix, online=args.online)
+
+
+def cmd_fix(args, console=None):
+    """Aplica os consertos do `role doctor`; o que apaga algo mostra o plano e pergunta antes."""
+    confluence.load_env_file()
+    return doctor.run(console or ui.make_console(), fix=True, online=args.online)
 
 
 def cmd_token(args, console=None):
@@ -784,6 +803,10 @@ def build_parser():
     doctor_parser.add_argument("-f", "--fix", action="store_true", help="aplica os consertos automáticos")
     doctor_parser.add_argument("-o", "--online", action="store_true", help="testa o token no Confluence")
     doctor_parser.set_defaults(run=cmd_doctor)
+    fix_parser = command("fix", "Conserta o que o doctor achou (também role -F ou role --fix). O que apaga ou reescreve "
+                                "algo seu mostra o que vai mudar e pergunta antes, sem opção de pular a pergunta.")
+    fix_parser.add_argument("-o", "--online", action="store_true", help="testa o token no Confluence")
+    fix_parser.set_defaults(run=cmd_fix)
     yes_help = "não pergunta"
     uninstall_parser = command("uninstall", "Remove o que o roleroster criou nesta máquina: escolha o quê (a configuração, "
                                             "o shell, os arquivos da AWS, os logins do Granted, o Granted, a AWS CLI "

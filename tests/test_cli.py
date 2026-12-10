@@ -24,7 +24,7 @@ class HelpTest(unittest.TestCase):
                 self.assertIn(word, out)
 
     def test_every_documented_command_is_one_the_cli_really_handles(self):
-        handled = set(cli.PROFILE_COMMANDS) | set(cli.SHELL_COMMANDS) | {"init", "granted", "-h", "-v", "<outro"}
+        handled = set(cli.PROFILE_COMMANDS) | set(cli.SHELL_COMMANDS) | set(cli.FIX_ARGS) | {"init", "granted", "-h", "-v", "<outro"}
         short_options = {"-I", "-S", "-N", "-U", "-B", "-T", "-R"}
         self.assertLessEqual(helptext.command_names() - short_options, handled)
 
@@ -194,6 +194,15 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual([c.args[0] for c in main.call_args_list],
                          [["uninstall", "--yes"], ["clean-setup", "--yes"], ["clean-cache", "--yes"]])
         granted.assert_called_once_with(["uninstall"])
+
+    def test_fix_runs_as_a_command_and_as_the_flags_dash_F_and_dash_dash_fix(self):
+        with mock.patch.object(cli.profiles, "main", return_value=0) as main, \
+                mock.patch.object(cli, "run_granted", return_value=0) as granted:
+            for args in (("fix",), ("-F",), ("--fix",), ("-F", "--online")):
+                run(*args)
+        self.assertEqual([c.args[0] for c in main.call_args_list],
+                         [["fix"], ["fix"], ["fix"], ["fix", "--online"]])
+        granted.assert_not_called()
 
     def test_a_command_typed_as_a_flag_points_to_the_command(self):
         with mock.patch.object(cli, "run_granted", return_value=0) as granted:

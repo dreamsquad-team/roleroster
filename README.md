@@ -283,11 +283,12 @@ role sso [termos]       sincroniza, escolhe o perfil com busca e assume (renova 
 role console [termos]   sincroniza, escolhe o perfil com busca e abre o console
 role sso -              volta ao perfil usado antes do último (também no console)
 role assume <perfil>    o assume do Granted, neste terminal
-role sync | cache-time | squads | setup | status | browser | token | notices | doctor | preset | init
+role sync | cache-time | squads | setup | status | browser | token | notices | doctor | fix | preset | init
 role clean-cache | clean-setup | uninstall   limpa ou remove (veja Limpar ou remover)
 role granted <comando>  qualquer comando do Granted; o que não for do roleroster também vai para ele
 role -h                 esta ajuda; role sso -h e role console -h mostram as opções de cada um
 role -v                 a versão do roleroster e a do Granted
+role fix | -F | --fix   conserta o que o role doctor achou (o que apaga algo pergunta antes)
 ```
 
 `sso` e `console` aceitam `-R` (busca no Confluence agora, sem o cache), `-I` (inclui projetos inativos) e `-S` (escolhe os squads). `sso` aceita ainda `-N` (não renova sozinho), `-U` (limpa o terminal e as credenciais), `-B` (refaz o trecho inicial do config) e `-T` (até quando a credencial vale). Todas também têm a forma longa, como `--refresh` e `--inactives`.
@@ -295,6 +296,12 @@ role -v                 a versão do roleroster e a do Granted
 As abreviações do roleroster são sempre maiúsculas. As minúsculas são do `assume` do Granted, que recebe tudo o que não é do roleroster: `role sso acme -r sa-east-1` escolhe a região e `role console acme -s ec2` abre o console do EC2. `role assume -h` lista as opções do Granted. O `-i` e o `-n` das versões até a 1.3 continuam valendo.
 
 Na busca, os perfis usados por último aparecem primeiro. `role sso -` alterna entre os dois últimos, como o `cd -`.
+
+### Consertar com o role fix
+
+O `role doctor` mostra o que está errado, e o `role fix` (ou `role -F`, ou `role --fix`) aplica o conserto de cada item que tem um. Os consertos que mudam só o que o roleroster criou, como o script de shell ou a permissão do `.env`, rodam direto. Os que apagam ou reescrevem algo seu mostram o que vai mudar e perguntam antes, com "Não" como resposta padrão. Não existe `--yes` para eles, e sem terminal para responder o `role fix` pula o item e avisa.
+
+O primeiro desses consertos é o `~/.aws/credentials` que esconde um perfil do roleroster (veja Problemas comuns). Ele guarda uma cópia do arquivo ao lado (`credentials.bak-<data e hora>`, permissão 600), tira só a seção do perfil que colide e não mostra nenhum valor do arquivo. Os outros perfis do `credentials` ficam como estavam. Para desfazer, copie a cópia de volta por cima do arquivo.
 
 ### Cache do Confluence
 
@@ -387,7 +394,7 @@ O `role uninstall` não volta a política de execução do PowerShell, que é um
 
 Um perfil novo do Confluence não aparece. Rode `role sso -R` (ou `role sync`) para buscar agora. Se você digitou o nome e ele não estava no cache, o roleroster já busca sozinho.
 
-`Granted não está instalado`. Rode `role init` (ou `role doctor --fix`) para instalar, ou veja a seção Instalar o Granted à mão. Se o `role doctor` achar o Granted mas o `granted` não abre no terminal, falta `~/.local/bin` no `PATH`. Acrescente `export PATH="$PATH:$HOME/.local/bin"` ao rc do shell.
+`Granted não está instalado`. Rode `role init` (ou `role fix`) para instalar, ou veja a seção Instalar o Granted à mão. Se o `role doctor` achar o Granted mas o `granted` não abre no terminal, falta `~/.local/bin` no `PATH`. Acrescente `export PATH="$PATH:$HOME/.local/bin"` ao rc do shell.
 
 O `pipx` ou o `uv` instalou uma versão antiga logo depois de um release. O índice do PyPI e o cache do `pip` levam alguns minutos para mostrar a versão nova. Instale sem cache, ou fixe a versão:
 
@@ -400,7 +407,7 @@ Se já instalou a antiga, use `pipx install --force ...` ou `uv tool install --r
 
 `role: command not found`. Depois de `pipx install` ou `uv tool install`, o `~/.local/bin` precisa estar no `PATH`. Rode `pipx ensurepath` ou `uv tool update-shell` e abra um terminal novo.
 
-No Windows, `A execução de scripts foi desabilitada neste sistema` ao abrir o PowerShell. A política de scripts do Windows PowerShell é `Restricted` e o perfil com o `role` não carrega. Rode `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` (o `role init` e o `role doctor --fix` também oferecem isso) e abra um terminal novo. Se uma regra da organização controla a política, peça ao TI para liberar scripts locais.
+No Windows, `A execução de scripts foi desabilitada neste sistema` ao abrir o PowerShell. A política de scripts do Windows PowerShell é `Restricted` e o perfil com o `role` não carrega. Rode `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` (o `role init` e o `role fix` também oferecem isso) e abra um terminal novo. Se uma regra da organização controla a política, peça ao TI para liberar scripts locais.
 
 No Windows, `o termo 'role' não é reconhecido`. Abra um PowerShell (não o Prompt de Comando, que não é suportado), rode `pipx ensurepath` e abra um terminal novo. Se o `role` existir mas o `role sso` disser que precisa do shell, rode `role init`.
 
@@ -408,7 +415,9 @@ O `role sso` continua falhando no login mesmo com o config certo. Os logins guar
 
 A configuração ficou confusa (uma tentativa sem o preset e outra com ele, um perfil base errado). Rode `role clean-setup` e depois `role init --preset <origem>`. Uma configuração cancelada no meio (Ctrl-C) não grava nada, então a próxima tentativa começa do zero. Quando você instala um preset depois de já ter configurado, o roleroster avisa o que as suas respostas mudam em relação a ele, porque elas valem mais que o preset.
 
-Qualquer outro caso: rode `role doctor`. Ele confere a instalação, a configuração e o Confluence, e `role doctor --fix` aplica os consertos automáticos. Com `--online`, ele também testa o token no Confluence.
+`failed to load assume role ... of profile dreamsquad, failed to get shared config profile` num perfil só, enquanto os outros funcionam. O Granted lê o `~/.aws/credentials` padrão mesmo com `AWS_SHARED_CREDENTIALS_FILE` apontando para outro arquivo (testado no Granted 0.40.0, até com `/dev/null`). Quem já usava o awscli pode ter ali uma seção com o nome de um perfil do roleroster e com `role_arn` ou `source_profile`, e essa definição vence a do config. O `role doctor` e o `role sync` avisam, e o `role fix` tira a seção (pergunta antes e guarda uma cópia). Seções só com chaves de acesso não entram nesse caso.
+
+Qualquer outro caso: rode `role doctor`. Ele confere a instalação, a configuração e o Confluence, e `role fix` aplica os consertos automáticos. Com `--online`, ele também testa o token no Confluence.
 
 ## Segurança
 

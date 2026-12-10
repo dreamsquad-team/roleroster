@@ -20,6 +20,15 @@ Requer Python 3.9 ou superior (o código não pode usar o que veio depois: `toml
 - **Windows:** leia e grave texto sempre com `encoding="utf-8"` (o padrão do Python no Windows é a página de código local) e use `paths.CAPTURE_TEXT` no `subprocess.run`. Nos testes, `tests/support.py` traz `POSIX_ONLY` (para o que assume zsh, `chmod` ou caminhos com `/`) e `assert_mode` (que só confere permissão onde ela existe).
 - **Mensagens:** português, sem travessão, com `✔` (feito), `!` (aviso), `✖` (erro) e `›` (informação).
 
+## Somar um conserto ao `role fix`
+
+Cada problema com conserto automático vive num módulo de `src/roleroster/fixes/`. O módulo tem uma função `check()` que devolve uma lista de `Result` (de `fixes/base.py`): `OK`, `WARN` ou `FAIL`, o texto, uma dica e, se houver conserto, o `fix` (uma função sem argumentos que conserta e devolve o que fez). Ponha o `check` em `CHECKS`, em `fixes/__init__.py`, e o `role doctor` passa a mostrá-lo e o `role fix` a aplicá-lo. Regras:
+
+- **O que apaga ou reescreve algo do usuário** leva `destructive=True` e, em `plan`, as linhas que dizem o que vai mudar. O `role fix` mostra o plano e pergunta com "Não" como padrão. Não crie `--yes` para isso, e não rode sem terminal.
+- **Antes de apagar, guarde uma cópia** com permissão 600 se o arquivo puder ter segredo, e nunca imprima um valor do arquivo (nem na mensagem do conserto).
+- **Um `Result` por item**, como uma seção por perfil, para cada um perguntar sozinho.
+- **Teste a pergunta:** sim aplica, não deixa o arquivo igual, sem terminal não pergunta nem mexe, e Ctrl-C cancela. `tests/test_fixes.py` tem o molde.
+
 ## Subir a versão do Granted
 
 O roleroster instala o Granted 0.40.0 com o SHA-256 fixado em `src/roleroster/granted_install.py`. Para testar outra versão, atualize `VERSION` e os 6 valores de `SHA256` com os hashes do `checksums.txt` da release (`granted_<versão>_<sistema>_<arquitetura>.tar.gz`), rode os testes e confirme o download real num contêiner Linux. O Windows tem 2 hashes a mais (`granted_<versão>_windows_x86_64.zip` e `..._arm64.zip`), conferidos pelo job `windows-integracao` do CI, que instala o Granted de verdade. O `role doctor` compara a versão instalada com essa constante.

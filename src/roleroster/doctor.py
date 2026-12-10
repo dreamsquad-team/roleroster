@@ -2,8 +2,10 @@
 
 Tres grupos: instalacao (Granted, fzf, AWS CLI), configuracao (shell, Granted, navegador,
 arquivos da AWS) e Confluence. Cada verificacao vira ✔ (ok), ! (aviso) ou ✖ (falha), com a
-dica logo abaixo. `--fix` aplica o que tem conserto automatico; `--online` testa o token no Confluence.
-So o Granted tem instalacao automatica (`--fix`, ou `role init`); fzf e AWS CLI mostram o comando do seu sistema.
+dica logo abaixo. `role fix` (ou `role doctor --fix`) aplica o que tem conserto automatico, e o que apaga algo
+pergunta antes; `--online` testa o token no Confluence. So o Granted tem instalacao automatica (`role fix`, ou
+`role init`); fzf e AWS CLI mostram o comando do seu sistema. Os consertos mais novos vivem em fixes/, um modulo
+por problema.
 """
 import os
 import re
@@ -12,11 +14,24 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import awscli_install, browsers, confluence, granted, granted_install, init, onboarding, paths, settings, synccache, vault
+from . import (
+    awscli_install,
+    browsers,
+    confluence,
+    fixes,
+    granted,
+    granted_install,
+    init,
+    onboarding,
+    paths,
+    settings,
+    synccache,
+    vault,
+)
 from . import awsconfig as sync
+from .fixes.base import FAIL, OK, WARN, Result  # noqa: F401  (o resto da lib e os testes importam daqui)
 
 TESTED_GRANTED = granted_install.VERSION
-OK, WARN, FAIL = "ok", "warn", "fail"
 
 INSTALL_HINTS = {
     "fzf": {
@@ -25,11 +40,6 @@ INSTALL_HINTS = {
         "windows": "winget install fzf",
     },
 }
-
-
-class Result:
-    def __init__(self, status, text, hint="", fix=None):
-        self.status, self.text, self.hint, self.fix = status, text, hint, fix  # fix: funcao que conserta e devolve o que fez
 
 
 def install_hint(tool):
@@ -264,7 +274,8 @@ def collect(online=False):
     """[(titulo do grupo, [Result])]."""
     return [
         ("Instalação", check_python() + check_granted() + check_optional_tools()),
-        ("Configuração", check_shell() + check_granted_config() + check_browser() + check_aws_files() + check_env_file()),
+        ("Configuração", check_shell() + check_granted_config() + check_browser() + check_aws_files() + check_env_file()
+                          + fixes.collect()),
         ("Confluence", check_confluence(online)),
     ]
 
@@ -279,17 +290,37 @@ def show(console, groups):
                 console.note(result.hint)
 
 
+def confirmed(console, result):
+    """Mostra o plano de um conserto que apaga ou reescreve algo e pergunta. Sem resposta, vale "nao"."""
+    for line in result.plan:
+        console.note(line)
+    if not console.interactive():
+        console.warn(f"Pulei ({result.text}): ele pergunta antes de mudar e aqui não há terminal para responder.")
+        return False
+    try:
+        return console.confirm("Aplicar este conserto?", default=False)
+    except EOFError:
+        return False
+
+
 def apply_fixes(console, groups):
-    """Roda o conserto automatico de cada aviso ou falha que tem um. Devolve quantos aplicou."""
+    """Roda o conserto automatico de cada aviso ou falha que tem um. Devolve quantos aplicou.
+
+    O que apaga ou reescreve algo do usuario (`destructive`) mostra o plano e pergunta antes, sem opcao de pular.
+    """
     applied = 0
     for _, results in groups:
         for result in results:
-            if result.status != OK and result.fix:
-                try:
-                    console.ok(result.fix())
-                    applied += 1
-                except Exception as error:
-                    console.fail(f"Não consegui consertar ({result.text}): {error}")
+            if result.status == OK or not result.fix:
+                continue
+            if result.destructive and not confirmed(console, result):
+                console.note("Não mexi em nada neste item.")
+                continue
+            try:
+                console.ok(result.fix())
+                applied += 1
+            except Exception as error:
+                console.fail(f"Não consegui consertar ({result.text}): {error}")
     return applied
 
 
@@ -309,5 +340,5 @@ def run(console, fix=False, online=False):
     summary = f"{len(results)} verificações: {counts[OK]} ok, {counts[WARN]} avisos, {counts[FAIL]} falhas"
     (console.fail if counts[FAIL] else console.warn if counts[WARN] else console.ok)(summary)
     if fixable and not fix:
-        console.note("Rode role doctor --fix para consertar o que tem conserto automático.")
+        console.note("Rode role fix para consertar o que tem conserto automático (o que apaga algo pergunta antes).")
     return 1 if counts[FAIL] else 0

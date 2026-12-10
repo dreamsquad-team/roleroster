@@ -12,7 +12,7 @@ import sys
 from . import __version__, doctor, granted, helptext, init, paths, profiles, synccache
 
 PROFILE_COMMANDS = ("sync", "squads", "setup", "status", "browser", "notices", "token", "doctor", "preset", "cache-time",
-                    "uninstall", "clean-setup", "clean-cache")
+                    "uninstall", "clean-setup", "clean-cache", "fix")
 INTERNAL_COMMANDS = ("session-save", "pick", "prune-exported", "open-console")  # chamados pelo script de shell
 SHELL_COMMANDS = ("sso", "console", "assume")
 # Comandos do Granted 0.40 (granted --help). O que estiver aqui vai direto para ele, sem sugestao de nome.
@@ -23,6 +23,7 @@ GRANTED_COMMANDS = ("browser", "settings", "completion", "token", "sso-tokens", 
 # e sem isto `role -help` e `role -v` mostrariam a ajuda e a versao dele. As do Granted: role granted -h / -v.
 HELP_ARGS = ("-h", "--help", "-help", "help", "h", "-?")
 VERSION_ARGS = ("-v", "-V", "--version", "-version", "version")
+FIX_ARGS = ("-F", "--fix")  # o mesmo que `role fix`
 EXIT_USAGE = 2
 GRANTED_INSTALL = "brew tap fwdcloudsec/granted && brew install fwdcloudsec/granted/granted"
 WINDOWS_GRANTED_INSTALL = "role init (ele baixa o Granted para o Windows)"
@@ -112,6 +113,8 @@ def main(argv=None):
         print("role: script de shell atualizado; abra um terminal novo para usar a versão nova.", file=sys.stderr)
     if command in VERSION_ARGS:
         return show_version()
+    if command in FIX_ARGS:
+        return profiles.main(["fix", *rest])
     if command == "cache" and rest and synccache.parse_duration(rest[0]) is not None:
         return profiles.main(["cache-time", *rest])  # `role cache 1h` da 1.3.0; sem duracao, o cache e o do Granted
     if command in PROFILE_COMMANDS + INTERNAL_COMMANDS:

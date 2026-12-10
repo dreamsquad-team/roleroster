@@ -53,6 +53,7 @@ SECTIONS = (
         ("preset [origem]", "mostra ou instala o preset da empresa (-u atualiza, -r remove)"),
         ("token", "troca o token do Confluence"),
         ("doctor [-f] [-o]", "confere a instalação e a configuração (-f conserta, -o testa o token)"),
+        ("fix [-o]", "conserta o que o doctor achou; o que apaga algo pergunta antes"),
         ("init", "liga o roleroster no seu shell (role init -h)"),
     )),
     ("Manutenção", "", (
@@ -67,6 +68,7 @@ SECTIONS = (
     ("Geral", "", (
         ("-h, --help", "esta ajuda (role <comando> -h: a do comando)"),
         ("-v, --version", "a versão do roleroster e a do Granted"),
+        ("-F, --fix", "o mesmo que role fix"),
     )),
 )
 
