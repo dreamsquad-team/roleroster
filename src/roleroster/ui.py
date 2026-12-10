@@ -149,7 +149,7 @@ class Console:
     def choose_many(self, prompt, options, checked):
         """Varias opcoes de uma vez. options: (rotulo, dica); checked: as marcadas de inicio. Devolve os indices."""
         self.say(self.INDENT + prompt)
-        for number, ((label, hint), mark) in enumerate(zip(options, checked, strict=True), 1):
+        for number, ((label, hint), mark) in enumerate(zip(options, checked), 1):
             box = "[x]" if mark else "[ ]"
             self.say(f"{self.INDENT}  {number}) {box} {label}" + (f"  {paint(hint, 'dim')}" if hint else ""))
         while True:
@@ -340,7 +340,7 @@ class PromptConsole(Console):
         width = max(len(label) for label, _ in options)
         choices = [
             q.Choice(title=f"{label.ljust(width)}  {hint}".rstrip(), value=index, checked=mark)
-            for index, ((label, hint), mark) in enumerate(zip(options, checked, strict=True))
+            for index, ((label, hint), mark) in enumerate(zip(options, checked))
         ]
         picked = self._run(q.checkbox(prompt, choices=choices, instruction="(espaço marca, Enter confirma)", **common))
         # o questionary ecoa "done (N selections)" (em ingles, fixo): apaga a linha, o chamador mostra o plano

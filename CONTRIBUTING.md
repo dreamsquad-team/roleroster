@@ -8,7 +8,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest
 ```
 
-Requer Python 3.11 ou superior, e zsh, bash e fish instalados para os testes de shell (eles pulam o que não existir). O fish mínimo é o 3.2. Os testes do PowerShell (`tests/test_powershell.py`) usam o `pwsh` (e, no Windows, também o `powershell` 5.1) e pulam se não houver nenhum. No Windows os testes de zsh, bash e fish pulam, e valem os do PowerShell: use `py -m venv .venv`, `.venv\Scripts\pip install -e .[dev]` e `.venv\Scripts\python -m pytest`.
+Requer Python 3.9 ou superior (o código não pode usar o que veio depois: `tomllib`, `datetime.UTC` e `zip(strict=True)` ficam de fora, e o CI roda o 3.9 e o 3.10), e zsh, bash e fish instalados para os testes de shell (eles pulam o que não existir). O fish mínimo é o 3.2. Os testes do PowerShell (`tests/test_powershell.py`) usam o `pwsh` (e, no Windows, também o `powershell` 5.1) e pulam se não houver nenhum. No Windows os testes de zsh, bash e fish pulam, e valem os do PowerShell: use `py -m venv .venv`, `.venv\Scripts\pip install -e .[dev]` e `.venv\Scripts\python -m pytest`.
 
 ## Regras que os testes protegem
 

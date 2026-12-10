@@ -387,7 +387,7 @@ class SessionTest(unittest.TestCase):
 
     def iso(self, seconds_from_now):
         import datetime
-        return datetime.datetime.fromtimestamp(self.now + seconds_from_now, datetime.UTC).isoformat()
+        return datetime.datetime.fromtimestamp(self.now + seconds_from_now, datetime.timezone.utc).isoformat()
 
     def save(self, *a, **kw):
         with mock.patch.object(profiles.time, "time", return_value=self.now):
