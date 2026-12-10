@@ -4,6 +4,13 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.7.0] - 2026-12-10
+
+### Adicionado
+- `role fix` (também `role -F` e `role --fix`): aplica os consertos que o `role doctor` achou. Os que apagam ou reescrevem algo do usuário mostram o plano e perguntam antes, com "Não" como padrão, sem opção de pular a pergunta e sem rodar quando não há terminal. O `role doctor --fix` continua igual. Os consertos novos vivem na pasta `src/roleroster/fixes/`, um módulo por problema, e o CONTRIBUTING.md diz como somar um.
+- Primeiro conserto da pasta: o `~/.aws/credentials` que esconde um perfil do roleroster. O Granted lê esse arquivo mesmo com `AWS_SHARED_CREDENTIALS_FILE` apontando para outro (testado no Granted 0.40.0, até com `/dev/null`), e uma seção com o nome de um perfil do config e com `role_arn`, `source_profile`, `credential_process` ou `sso_session` vence a do config. Quem usava o awscli antes tinha o `role sso` falhando em um perfil com `failed to get shared config profile` e a mensagem citando um perfil que não existe. O `role doctor` e o `role sync` avisam, e o `role fix` tira a seção depois de guardar uma cópia (`credentials.bak-<data e hora>`, permissão 600), sem mostrar nenhum valor do arquivo. Seções só com chaves de acesso não entram.
+- O `role doctor` aponta para o `role fix` no lugar do `role doctor --fix`.
+
 ## [1.6.0] - 2026-12-10
 
 ### Adicionado
