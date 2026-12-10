@@ -7,6 +7,7 @@ pergunta antes; `--online` testa o token no Confluence. So o Granted tem instala
 `role init`); fzf e AWS CLI mostram o comando do seu sistema. Os consertos mais novos vivem em fixes/, um modulo
 por problema.
 """
+import functools
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ from . import (
     browsers,
     confluence,
     fixes,
+    fzf_install,
     granted,
     granted_install,
     init,
@@ -94,16 +96,29 @@ def check_granted():
 
 def check_optional_tools():
     results = []
-    if shutil.which("fzf"):
+    if fzf_install.executable():
         results.append(Result(OK, "fzf (busca de perfis)"))
     else:
-        hint = f"sem ele a busca usa o seletor do Granted. {install_hint('fzf')}"
-        results.append(Result(WARN, "fzf não está instalado (opcional)", hint))
+        how = fzf_install.method()
+        if how:
+            hint = ("role fix instala (pergunta antes). Sem ele a busca usa o seletor próprio do roleroster. "
+                    f"Manual: {install_hint('fzf')}")
+            fix = functools.partial(fzf_install.install, how)
+            plan = [f"Instalação: {fzf_install.describe(how)}.",
+                    "É opcional: sem o fzf a busca de perfis usa o seletor próprio."]
+        else:
+            hint = f"sem ele a busca usa o seletor próprio do roleroster. {install_hint('fzf')}"
+            fix, plan = None, ()
+        results.append(Result(WARN, "fzf não está instalado (opcional)", hint, fix=fix, plan=plan, ask=True))
     if awscli_install.executable():
         results.append(Result(OK, "AWS CLI"))
     else:
-        hint = f"rode role doctor --fix ou role init --aws-cli para instalar. Manual: {awscli_install.manual_hint()}"
-        results.append(Result(WARN, "AWS CLI não está instalada (opcional)", hint, fix=awscli_install.install))
+        how = awscli_install.method()
+        hint = f"role fix instala (pergunta antes). Manual: {awscli_install.manual_hint()}"
+        fix = functools.partial(awscli_install.install, how) if how else None
+        plan = ([f"Instalação: {awscli_install.describe(how)}.", "É opcional: serve para usar os perfis depois do login."]
+                if how else ())
+        results.append(Result(WARN, "AWS CLI não está instalada (opcional)", hint, fix=fix, plan=plan, ask=True))
     return results
 
 
@@ -291,14 +306,17 @@ def show(console, groups):
 
 
 def confirmed(console, result):
-    """Mostra o plano de um conserto que apaga ou reescreve algo e pergunta. Sem resposta, vale "nao"."""
+    """Mostra o plano de um conserto que pergunta antes e pergunta. Sem resposta, vale "nao".
+
+    O que apaga ou reescreve algo (`destructive`) tem "Não" de padrao; o que so instala algo opcional, "Sim".
+    """
     for line in result.plan:
         console.note(line)
     if not console.interactive():
-        console.warn(f"Pulei ({result.text}): ele pergunta antes de mudar e aqui não há terminal para responder.")
+        console.warn(f"Pulei ({result.text}): ele pergunta antes e aqui não há terminal para responder.")
         return False
     try:
-        return console.confirm("Aplicar este conserto?", default=False)
+        return console.confirm("Aplicar este conserto?", default=not result.destructive)
     except EOFError:
         return False
 
@@ -306,14 +324,15 @@ def confirmed(console, result):
 def apply_fixes(console, groups):
     """Roda o conserto automatico de cada aviso ou falha que tem um. Devolve quantos aplicou.
 
-    O que apaga ou reescreve algo do usuario (`destructive`) mostra o plano e pergunta antes, sem opcao de pular.
+    O que apaga ou reescreve algo do usuario (`destructive`) e o que instala algo opcional (`ask`) mostram o plano
+    e perguntam antes, sem opcao de pular a pergunta.
     """
     applied = 0
     for _, results in groups:
         for result in results:
             if result.status == OK or not result.fix:
                 continue
-            if result.destructive and not confirmed(console, result):
+            if result.ask and not confirmed(console, result):
                 console.note("Não mexi em nada neste item.")
                 continue
             try:

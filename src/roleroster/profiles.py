@@ -32,7 +32,6 @@ import datetime
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +45,7 @@ from . import (
     confluence,
     doctor,
     fixes,
+    fzf_install,
     granted,
     granted_install,
     helptext,
@@ -614,12 +614,12 @@ def previous_profile(entries):
 # ---------------------------------------------------------------- escolha
 
 
-def run_fzf(lines, query, list_only):
+def run_fzf(lines, query, list_only, fzf="fzf"):
     if list_only:
-        command = ["fzf", "--ansi", "--filter", query]
+        command = [fzf, "--ansi", "--filter", query]
     else:
         command = [
-            "fzf", "--ansi", "--height=60%", "--reverse", "--prompt=perfil> ",
+            fzf, "--ansi", "--height=60%", "--reverse", "--prompt=perfil> ",
             "--header=digite parte do nome, cliente, conta ou role", "--query", query,
             "--select-1", "--exit-0",
         ]
@@ -667,10 +667,11 @@ def choose(path, terms, list_only):
     chosen = exact_match(terms, entries)
     if chosen:
         return 0, [chosen]
-    if not shutil.which("fzf"):
+    fzf = fzf_install.executable()  # no PATH ou na pasta onde o role init o instala
+    if not fzf:
         return pick_without_fzf(entries, terms, list_only)
     candidates = format_lines(entries, color=not os.environ.get("NO_COLOR"))
-    result = run_fzf(candidates, " ".join(terms), list_only)
+    result = run_fzf(candidates, " ".join(terms), list_only, fzf)
     lines = [line for line in result.stdout.splitlines() if line.strip()]
     if result.returncode == 0 and lines:
         names = [line.split(None, 1)[0] for line in lines]

@@ -27,7 +27,7 @@ O resto deste documento traz cada passo com as variações por sistema e por for
 | Python 3.9 ou superior | sim | o `uv` baixa o Python sozinho se faltar |
 | Granted 0.40 | sim | o `role init` instala, com a sua confirmação. Veja a seção Instalar o Granted |
 | Token de API do Atlassian | sim | o roleroster abre a página para gerar e guarda o token no cofre do sistema |
-| fzf | não | melhora a busca de perfis. Sem ele, o roleroster usa um seletor próprio, com filtro |
+| fzf | não | melhora a busca de perfis. Sem ele, o roleroster usa um seletor próprio, com filtro. O `role init` e o `role fix` oferecem instalar |
 | AWS CLI | não | o roleroster não a usa. Você a usa depois do login, com os perfis que ele criou. O `role init` oferece instalar |
 
 O comando `role doctor` confere tudo isso e mostra o que falta.
@@ -140,13 +140,13 @@ Para conferir: `granted --version` deve mostrar a versão. O roleroster foi test
 
 ## Instalar a AWS CLI (opcional)
 
-O roleroster não usa a AWS CLI. Ela serve para você trabalhar com os perfis depois do login. O `role init` pergunta se quer instalar, e a resposta padrão é sim.
+O roleroster não usa a AWS CLI. Ela serve para você trabalhar com os perfis depois do login. O `role init` pergunta se quer instalar, e a resposta padrão é sim. O `role fix` também oferece, e pergunta antes de instalar.
 
 ```sh
 role init                 # pergunta "Instalar a AWS CLI agora?"
 role init --aws-cli       # instala sem perguntar
 role init --no-aws-cli    # não oferece
-role doctor --fix         # também instala, se ela estiver faltando
+role fix                  # também instala, se ela estiver faltando (pergunta antes)
 ```
 
 O `--yes` sozinho não instala a AWS CLI, porque ela é opcional. Sem terminal para perguntar, o roleroster só avisa que o `--aws-cli` existe.
@@ -169,7 +169,24 @@ No Linux, siga o [guia da AWS](https://docs.aws.amazon.com/cli/latest/userguide/
 
 ## Instalar o fzf (opcional)
 
-O fzf melhora a busca de perfis. Sem ele, o roleroster mostra um seletor próprio: digitar filtra, as setas escolhem e Enter confirma.
+O fzf é opcional e só melhora a busca de perfis. Sem ele, o roleroster mostra um seletor próprio: digitar filtra, as setas escolhem e Enter confirma. O `role init` pergunta se quer instalar, com "Sim" como resposta padrão, e o `role fix` também oferece e pergunta antes. Nada é instalado sem a sua resposta.
+
+```sh
+role init                 # pergunta "Instalar o fzf agora?"
+role init --fzf           # instala sem perguntar
+role init --no-fzf        # não oferece
+role fix                  # também oferece, se ele estiver faltando (pergunta antes)
+```
+
+O `--yes` sozinho não instala o fzf, porque ele é opcional. Sem terminal para perguntar, o roleroster só avisa que o `--fzf` existe.
+
+| Sistema | O que ele faz |
+|---|---|
+| macOS com Homebrew | `brew install fzf` |
+| Linux, Windows e macOS sem Homebrew (x86_64 ou arm64) | baixa o binário da versão 0.75.0 do [GitHub do fzf](https://github.com/junegunn/fzf/releases), confere o SHA-256 fixado no pacote e copia `fzf` para `~/.local/bin` (no Windows, `fzf.exe` para `%LOCALAPPDATA%\roleroster\bin`), sem `sudo` e sem administrador |
+| outra arquitetura | mostra o [guia do fzf](https://github.com/junegunn/fzf#installation) |
+
+O roleroster acha o fzf nessa pasta mesmo que ela não esteja no `PATH`. Se você prefere o gerenciador do seu sistema, instale por ele:
 
 ```sh
 brew install fzf             # macOS
@@ -376,7 +393,7 @@ role uninstall       # remove o roleroster e o que ele criou, escolhendo o quê
 
 O config da AWS do roleroster (`~/.aws/config_roleroster`) sai inteiro, inclusive os perfis que você escreveu à mão na seção MANUAL: num problema de configuração, ele pode ser justamente a causa. Se no onboarding você escolheu o `~/.aws/config` (ou outro caminho), ele não é só do roleroster: vai para um backup ao lado (`config.roleroster-<data>.bak`), que nenhuma ferramenta lê, e do arquivo de credenciais saem só as `-exported`. Suas chaves ficam.
 
-O `role uninstall` remove o Granted e a AWS CLI quando foi o roleroster que os instalou (em `~/.local/bin`, `~/.local/aws-cli` e `%LOCALAPPDATA%\roleroster\bin`) ou quando vieram do Homebrew ou do `winget`. Instalados de outro jeito, ele só avisa. O pacote sai por último, pelo `pipx` ou pelo `uv`. No Windows, um programa não apaga a si mesmo enquanto roda, então o `role uninstall` termina mostrando o `pipx uninstall roleroster` para você rodar. Instalado com `pip` num ambiente virtual, apague a pasta dele e os links `role` e `roleroster`.
+O `role uninstall` oferece remover o fzf só se houver uma cópia em `~/.local/bin` (ou `%LOCALAPPDATA%\roleroster\bin`), desmarcado de início: um fzf do Homebrew ou do `apt` não é do roleroster e não aparece. Remove o Granted e a AWS CLI quando foi o roleroster que os instalou (em `~/.local/bin`, `~/.local/aws-cli` e `%LOCALAPPDATA%\roleroster\bin`) ou quando vieram do Homebrew ou do `winget`. Instalados de outro jeito, ele só avisa. O pacote sai por último, pelo `pipx` ou pelo `uv`. No Windows, um programa não apaga a si mesmo enquanto roda, então o `role uninstall` termina mostrando o `pipx uninstall roleroster` para você rodar. Instalado com `pip` num ambiente virtual, apague a pasta dele e os links `role` e `roleroster`.
 
 O `role uninstall` não volta a política de execução do PowerShell, que é uma configuração do Windows e pode servir a outros scripts seus. Se você usou `role init --rc <arquivo>`, rode `role init --uninstall --rc <arquivo>` para tirar o bloco desse arquivo. Depois de qualquer um dos três, abra um terminal novo.
 

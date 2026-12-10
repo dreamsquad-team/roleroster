@@ -20,7 +20,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import awscli_install, confluence, granted, granted_install, init, onboarding, paths, preset, synccache, vault
+from . import (
+    awscli_install,
+    confluence,
+    fzf_install,
+    granted,
+    granted_install,
+    init,
+    onboarding,
+    paths,
+    preset,
+    synccache,
+    vault,
+)
 
 HOME_ENTRIES = (".env", "preset.toml", "preset.source", "state", "browser")  # a pasta shell/ e da integracao com o shell
 SESSION_STATE = ("session", "current_profile", "renew.lock")
@@ -290,6 +302,19 @@ def awscli_program_action(notes):
     return Action("awscli", "AWS CLI", " ".join(command[:3]), [" ".join(command)], run_command, checked=False)
 
 
+def fzf_program_action():
+    """O fzf que o `role init` ou o `role fix` copiou para a pasta de programas. Um fzf de outra origem nao e nosso."""
+    local = granted_install.bin_dir() / fzf_install.binary_name()
+    if not local.is_file():
+        return None
+
+    def run():
+        local.unlink()
+        return f"fzf removido de {tilde(local.parent)}"
+
+    return Action("fzf", "fzf", tilde(local), [tilde(local)], run, checked=False)
+
+
 def package_command():
     """O comando que remove o pacote, pelo gerenciador que o instalou (pipx ou uv). None se nao deu para saber."""
     parts = [part.lower() for part in Path(sys.prefix).parts]
@@ -370,7 +395,7 @@ def uninstall(console, assume_yes=False):
     notes = []
     actions = [action for action in (
         home_action(), token_action(), shell_action(), aws_action(env), granted_cache_action(),
-        granted_program_action(notes), awscli_program_action(notes), package_action(notes),
+        granted_program_action(notes), awscli_program_action(notes), fzf_program_action(), package_action(notes),
     ) if action]
     for note in notes:
         console.note(note)
