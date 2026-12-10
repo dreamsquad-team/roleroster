@@ -4,6 +4,17 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.8.0] - 2026-12-10
+
+### Adicionado
+- O `role init` e o `role fix` oferecem instalar o fzf, deixando claro que ele é **opcional**: ele só melhora a busca de perfis, e sem ele o roleroster usa um seletor próprio. A resposta padrão é "Sim", nada é instalado sem a sua resposta, o `--yes` sozinho não instala e, sem terminal para perguntar, só avisa. No macOS com Homebrew roda `brew install fzf`. No Linux, no Windows e no macOS sem Homebrew baixa o binário do fzf 0.75.0 do GitHub dele, confere o SHA-256 fixado no pacote (os 6 hashes batem com o `checksums.txt` da release) e copia para `~/.local/bin` (no Windows, `%LOCALAPPDATA%\roleroster\bin`), sem `sudo` e sem administrador. `role init --fzf` instala sem perguntar, e `--no-fzf` não oferece.
+- O roleroster acha o fzf instalado por ele mesmo que a pasta não esteja no `PATH`.
+- O `role uninstall` oferece remover o fzf só quando há uma cópia na pasta de programas do roleroster, desmarcado de início. Um fzf do Homebrew ou do `apt` não aparece.
+
+### Alterado
+- O `role fix` pergunta antes de instalar também a AWS CLI, que é opcional (antes o `role doctor --fix` a instalava sem perguntar). Quem só instala algo opcional tem "Sim" como padrão, e quem apaga algo tem "Não".
+- O aviso do `doctor` sobre o fzf diz que o seletor de reserva é o do roleroster (dizia o do Granted) e aponta para o `role fix`.
+
 ## [1.7.0] - 2026-12-10
 
 ### Adicionado
