@@ -33,6 +33,10 @@ Cada problema com conserto automático vive num módulo de `src/roleroster/fixes
 
 O roleroster instala o Granted 0.40.0 com o SHA-256 fixado em `src/roleroster/granted_install.py`. Para testar outra versão, atualize `VERSION` e os 6 valores de `SHA256` com os hashes do `checksums.txt` da release (`granted_<versão>_<sistema>_<arquitetura>.tar.gz`), rode os testes e confirme o download real num contêiner Linux. O Windows tem 2 hashes a mais (`granted_<versão>_windows_x86_64.zip` e `..._arm64.zip`), conferidos pelo job `windows-integracao` do CI, que instala o Granted de verdade. O `role doctor` compara a versão instalada com essa constante.
 
+## Subir a versão do fzf
+
+O fzf instalado pelo `role init` e pelo `role fix` tem versão e SHA-256 fixados em `src/roleroster/fzf_install.py`. Para testar outra versão, atualize `VERSION` e os 6 valores de `SHA256` com os hashes do `fzf_<versão>_checksums.txt` da release (`fzf-<versão>-<sistema>_<arq>.tar.gz`, e `.zip` no Windows). Confira cada hash baixando o arquivo e rodando `shasum -a 256`, em vez de confiar só no `checksums.txt`, rode os testes e confirme o download real num Linux e no macOS (`python -c "from roleroster import fzf_install; fzf_install.install_binary(...)"` numa pasta descartável).
+
 ## Subir a versão da AWS CLI
 
 A AWS CLI instalada no Linux tem versão e SHA-256 fixados em `src/roleroster/awscli_install.py`. Para testar outra versão, atualize `VERSION` e os 2 valores de `SHA256` (baixe `awscli-exe-linux-x86_64-<versão>.zip` e `awscli-exe-linux-aarch64-<versão>.zip` em awscli.amazonaws.com e rode `shasum -a 256`), rode os testes e confirme o `role init --aws-cli` num contêiner Linux.

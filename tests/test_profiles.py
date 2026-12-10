@@ -754,7 +754,7 @@ class PickTest(StateCase):
         return code, out.getvalue().strip()
 
     def no_fzf(self):
-        patch = mock.patch.object(profiles.shutil, "which", return_value=None)
+        patch = mock.patch.object(profiles.fzf_install, "executable", return_value=None)
         patch.start()
         self.addCleanup(patch.stop)
 

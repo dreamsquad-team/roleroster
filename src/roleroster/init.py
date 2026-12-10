@@ -17,7 +17,7 @@ import tempfile
 from importlib import resources
 from pathlib import Path
 
-from . import awscli_install, granted_install, helptext, onboarding, paths, preset, ui
+from . import awscli_install, fzf_install, granted_install, helptext, onboarding, paths, preset, ui
 from .granted_install import tilde
 
 BEGIN = "# >>> roleroster (gerado por `role init`, nao edite) >>>"
@@ -300,6 +300,9 @@ def build_parser():
     parser.add_argument(
         "-y", "--yes", action="store_true", help="aceita as confirmações sem perguntar (preset e instalação do Granted)"
     )
+    parser.add_argument("--fzf", dest="fzf", action="store_true", default=None,
+                        help="instala o fzf (opcional, melhora a busca de perfis) sem perguntar")
+    parser.add_argument("--no-fzf", dest="fzf", action="store_false", help="não oferece a instalação do fzf")
     parser.add_argument("--aws-cli", dest="aws_cli", action="store_true", default=None,
                         help="instala a AWS CLI (opcional) sem perguntar")
     parser.add_argument("--no-aws-cli", dest="aws_cli", action="store_false", help="não oferece a instalação da AWS CLI")
@@ -349,6 +352,7 @@ def _main(argv):
     if not args.dry_run:
         console = ui.make_console()
         granted_install.offer(console, assume_yes=args.yes)
+        fzf_install.offer(console, choice=args.fzf)
         awscli_install.offer(console, choice=args.aws_cli)
         if shell == "powershell":
             offer_execution_policy(console, assume_yes=args.yes)
