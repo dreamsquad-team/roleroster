@@ -20,6 +20,17 @@ LINUX = ("linux", "x86_64")
 WINDOWS = ("windows", "x86_64")
 
 
+class FixedMachine:
+    """Fixa a arquitetura: o platform.machine() do Python 3.11 no Windows guarda '' em cache se a primeira chamada
+    acontece com o ambiente zerado, como fazem outros testes da suite."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(fzf_install, "machine", return_value=LINUX)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
 def make_zip(members):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -57,7 +68,8 @@ class PlatformTest(unittest.TestCase):
                 self.assertRegex(fzf_install.archive_name(), rf"^fzf-{re.escape(fzf_install.VERSION)}-{system}_(amd64|arm64)\.{ext}$")
 
     def test_the_description_says_where_it_installs_and_that_the_hash_is_checked(self):
-        text = fzf_install.describe("binary")
+        with mock.patch.object(fzf_install, "machine", return_value=LINUX):
+            text = fzf_install.describe("binary")
         self.assertIn("SHA-256", text)
         self.assertIn(fzf_install.VERSION, text)
 
@@ -179,7 +191,7 @@ class ExecutableTest(unittest.TestCase):
             self.assertIsNone(fzf_install.executable())
 
 
-class OfferTest(unittest.TestCase):
+class OfferTest(FixedMachine, unittest.TestCase):
     def offer(self, console, choice=None, how="binary", installed=False, install=None):
         with mock.patch.object(fzf_install, "executable", return_value="/x/fzf" if installed else None), \
                 mock.patch.object(fzf_install, "method", return_value=how), \
@@ -269,7 +281,7 @@ class InitFlagsTest(unittest.TestCase):
         self.assertEqual(order, ["granted", "fzf", "aws"])
 
 
-class DoctorTest(unittest.TestCase):
+class DoctorTest(FixedMachine, unittest.TestCase):
     def results(self, fzf=None, how="binary", aws=None):
         with mock.patch.object(doctor.fzf_install, "executable", return_value=fzf), \
                 mock.patch.object(doctor.fzf_install, "method", return_value=how), \
