@@ -610,7 +610,7 @@ def run_fzf(lines, query, list_only):
 def filter_entries(entries, terms):
     """Sem fzf: os perfis cuja linha (nome, titulo, conta, role, regiao) contem todos os termos, sem diferenciar caixa."""
     lowered = [term.lower() for term in terms]
-    return [entry for entry, line in zip(entries, format_lines(entries), strict=True)
+    return [entry for entry, line in zip(entries, format_lines(entries))
             if all(term in line.lower() for term in lowered)]
 
 

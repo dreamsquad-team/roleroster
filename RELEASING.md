@@ -15,7 +15,7 @@ A publicação é feita pelo GitHub Actions (`.github/workflows/release.yml`) co
 
 1. Atualize `__version__` em `src/roleroster/__init__.py` e passe o `CHANGELOG.md` de "Não lançado" para a nova versão, com a data.
 2. Confira localmente: `ruff check .`, `pytest --cov`, `python -m build` e `twine check dist/*`.
-3. Abra o pull request e espere o CI (Ubuntu e macOS, Python 3.11 e 3.14).
+3. Abra o pull request e espere o CI (Ubuntu, macOS e Windows, Python 3.11 e 3.14, e o Ubuntu também no 3.9 e no 3.10).
 4. **Ensaio:** em *Actions, release, Run workflow* (na `main`). Ele constrói e publica só no TestPyPI.
 5. Instale do TestPyPI numa máquina ou contêiner limpo e teste:
    ```sh

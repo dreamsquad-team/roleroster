@@ -59,7 +59,7 @@ class FakeConsole:
         return self.confirms.pop(0) if self.confirms else default
 
     def choose_many(self, prompt, options, checked):
-        self.offered = [(label, mark) for (label, _), mark in zip(options, checked, strict=True)]
+        self.offered = [(label, mark) for (label, _), mark in zip(options, checked)]
         return [index for index, mark in enumerate(checked) if mark] if self.picks is None else self.picks(options)
 
 

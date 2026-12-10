@@ -24,7 +24,7 @@ O resto deste documento traz cada passo com as variações por sistema e por for
 | Item | Obrigatório | Observação |
 |---|---|---|
 | macOS, Linux ou Windows (x86_64 ou arm64) | sim | no macOS e no Linux com zsh, bash ou fish; no Windows com o PowerShell |
-| Python 3.11 ou superior | sim | o `uv` baixa o Python sozinho se faltar |
+| Python 3.9 ou superior | sim | o `uv` baixa o Python sozinho se faltar |
 | Granted 0.40 | sim | o `role init` instala, com a sua confirmação. Veja a seção Instalar o Granted |
 | Token de API do Atlassian | sim | o roleroster abre a página para gerar e guarda o token no cofre do sistema |
 | fzf | não | melhora a busca de perfis. Sem ele, o roleroster usa um seletor próprio, com filtro |
@@ -376,6 +376,8 @@ O `role uninstall` não volta a política de execução do PowerShell, que é um
 `role init --uninstall` continua existindo e tira só o bloco do shell.
 
 ## Problemas comuns
+
+`No matching distribution found for roleroster` e `Requires-Python` na lista de versões ignoradas. O Python do `pip` ou do `pipx` é mais antigo que o 3.9 (`python3 --version` mostra). Use o `uv`, que baixa um Python novo sozinho: `uv tool install roleroster`. Ou escolha outro Python: `pipx install --python python3.12 roleroster`.
 
 `role sso precisa do shell do roleroster`. O terminal onde você rodou ainda não carregou o bloco do `role init`. Abra um terminal novo ou rode `source ~/.zshrc` (`source ~/.bash_profile` no bash do macOS, `source ~/.config/fish/config.fish` no fish). Se você usa um terminal que restaura a sessão, abra uma aba criada depois do `role init`.
 

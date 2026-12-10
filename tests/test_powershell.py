@@ -32,7 +32,7 @@ PURGED = ("AWS_", "ROLEROSTER_", "GRANTED_", "CONFLUENCE_", "STUB_")
 
 
 def iso(seconds_from_now):
-    moment = datetime.datetime.fromtimestamp(time.time() + seconds_from_now, datetime.UTC)
+    moment = datetime.datetime.fromtimestamp(time.time() + seconds_from_now, datetime.timezone.utc)
     return moment.isoformat()
 
 

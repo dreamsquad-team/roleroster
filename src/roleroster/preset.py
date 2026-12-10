@@ -40,12 +40,16 @@ import re
 import shutil
 import subprocess
 import tempfile
-import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 from . import paths, synccache
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.9 e 3.10: o tomllib entrou no 3.11
+    import tomli as tomllib
 
 MAX_BYTES = 64 * 1024
 FETCH_TIMEOUT = 10

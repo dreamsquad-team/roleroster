@@ -385,7 +385,8 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(self.killed, [])
 
     def test_the_folder_may_come_as_text_like_in_the_detached_process(self):
-        with mock.patch.object(browsers, "guest_instances", return_value={}), mock.patch.object(browsers, "window_owners"):
+        with mock.patch.object(browsers, "guest_processes", return_value=({}, set())), \
+                mock.patch.object(browsers, "window_owners"):
             self.assertEqual(browsers.watch(str(self.base), interval=0, sleep=lambda _: None), 0)
 
     def test_it_leaves_after_three_readings_with_no_instance(self):
