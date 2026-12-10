@@ -261,10 +261,11 @@ class InitFlagsTest(unittest.TestCase):
         with mock.patch.object(init.granted_install, "offer", lambda *a, **k: order.append("granted")), \
                 mock.patch.object(init.fzf_install, "offer", lambda *a, **k: order.append("fzf")), \
                 mock.patch.object(init.awscli_install, "offer", lambda *a, **k: order.append("aws")), \
-                mock.patch.object(init.onboarding, "ensure_ready", create=True), \
+                mock.patch.object(init, "offer_execution_policy"), \
                 tempfile.TemporaryDirectory() as tmp:
-            rc = Path(tmp) / ".zshrc"
-            init.main(["--shell", "zsh", "--rc", str(rc), "--no-aws-cli", "--no-fzf", "--yes"])
+            shell = "powershell" if init.paths.is_windows() else "zsh"  # o Windows so aceita o PowerShell
+            rc = Path(tmp) / "rc"
+            init.main(["--shell", shell, "--rc", str(rc), "--no-aws-cli", "--no-fzf", "--yes"])
         self.assertEqual(order, ["granted", "fzf", "aws"])
 
 
