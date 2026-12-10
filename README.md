@@ -377,7 +377,7 @@ O `role uninstall` não volta a política de execução do PowerShell, que é um
 
 ## Problemas comuns
 
-`No matching distribution found for roleroster` e `Requires-Python` na lista de versões ignoradas. O Python do `pip` ou do `pipx` é mais antigo que o 3.9 (`python3 --version` mostra). Use o `uv`, que baixa um Python novo sozinho: `uv tool install roleroster`. Ou escolha outro Python: `pipx install --python python3.12 roleroster`.
+`No matching distribution found for roleroster` e `Requires-Python` na lista de versões ignoradas. O Python do `pip` ou do `pipx` é mais antigo que o 3.9. Atenção: o `pipx` usa o Python com que ele mesmo foi instalado, não o `python` do seu PATH, então o `python --version` pode mostrar um novo e o `pipx` continuar num antigo. `pipx environment --value PIPX_DEFAULT_PYTHON` mostra qual ele usa. Escolha outro: `pipx install --python "$(which python3)" roleroster` (ou o caminho do Python novo). Ou use o `uv`, que baixa um Python novo sozinho: `uv tool install roleroster`.
 
 `role sso precisa do shell do roleroster`. O terminal onde você rodou ainda não carregou o bloco do `role init`. Abra um terminal novo ou rode `source ~/.zshrc` (`source ~/.bash_profile` no bash do macOS, `source ~/.config/fish/config.fish` no fish). Se você usa um terminal que restaura a sessão, abra uma aba criada depois do `role init`.
 
