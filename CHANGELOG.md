@@ -4,6 +4,16 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+## [1.6.0] - 2026-12-10
+
+### Adicionado
+- Suporte ao Python 3.9 e ao 3.10, que antes exigiam o 3.11. Quem estava no Ubuntu 22.04 (Python 3.10) ou no Debian 11 (Python 3.9) não conseguia instalar: o `pip` ignorava todas as versões do roleroster por causa do `Requires-Python`. O Python 3.8 e os anteriores continuam fora (já saíram de suporte, e o `keyring` e o `questionary` pedem o 3.9). Abaixo do 3.11, o roleroster instala o `tomli` para ler o preset.
+- O CI roda a suíte no Python 3.9 e no 3.10 (Ubuntu), além do 3.11 e do 3.14 nos três sistemas.
+- README: o que fazer quando o `pip` diz `No matching distribution found` (usar o `uv`, ou `pipx install --python python3.12 roleroster`).
+
+### Corrigido
+- O teste do vigia do Chrome chamava o `ps` de verdade e falhava onde ele não existe (a imagem slim do Docker). Passa a usar uma leitura simulada.
+
 ## [1.5.3] - 2026-12-03
 
 ### Corrigido
