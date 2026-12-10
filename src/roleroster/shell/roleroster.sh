@@ -410,7 +410,7 @@ _role_profile_names() {
 _role_completions() {
   local position=$1 command=$2 current=$3
   if [ "$position" -le 1 ]; then
-    printf '%s\n' sso console assume sync cache-time squads setup status browser notices token doctor preset init granted
+    printf '%s\n' sso console assume sync cache-time squads setup status browser notices token doctor fix preset init granted
     return 0
   fi
   case $command in

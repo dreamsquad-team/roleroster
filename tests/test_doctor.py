@@ -296,7 +296,7 @@ class RunTest(DoctorTestCase):
     def test_it_suggests_fix_when_something_is_fixable_and_stays_quiet_otherwise(self):
         self.env_path.chmod(0o644)
         _, console = self.run_doctor()
-        self.assertTrue(any("role doctor --fix" in text for text in console.of("note")))
+        self.assertTrue(any("role fix" in text for text in console.of("note")))
         self.env_path.chmod(0o600)
         _, console = self.run_doctor()
         self.assertFalse(any("--fix" in text for text in console.of("note")))

@@ -462,7 +462,7 @@ end
 # Recarregar o script (role init) nao duplica as sugestoes: apaga as do role antes de registrar.
 complete -c role -e
 complete -c role -f
-complete -c role -n __fish_use_subcommand -a 'sso console assume sync cache-time squads setup status browser notices token doctor preset init granted'
+complete -c role -n __fish_use_subcommand -a 'sso console assume sync cache-time squads setup status browser notices token doctor fix preset init granted'
 complete -c role -n '__fish_seen_subcommand_from sso console assume' -a '(_role_profile_names)'
 complete -c role -n '__fish_seen_subcommand_from sso console' -l refresh -d 'busca no Confluence agora'
 complete -c role -n '__fish_seen_subcommand_from sso console' -l inactives -d 'inclui os projetos inativos'
