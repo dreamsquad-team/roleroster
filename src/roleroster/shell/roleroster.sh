@@ -467,14 +467,14 @@ _aws_lock_is_stale() {
 
 # Renovacao automatica: um terminal por vez (trava) refaz o assume do perfil.
 # Se o login SSO tiver vencido, o proprio assume abre o navegador.
-# `role notices off` esconde so a linha de andamento; falhas e avisos continuam aparecendo.
+# Os avisos de andamento (e o do fim da janela de 12 h) so aparecem com `role notices on`; as falhas sempre aparecem.
 _aws_renew_locked() {
   local profile=$1
   if ! mkdir "$_AWS_RENEW_LOCK" 2>/dev/null; then
     _aws_lock_is_stale && rmdir "$_AWS_RENEW_LOCK" 2>/dev/null
     return 0
   fi
-  [ "${ROLEROSTER_RENEW_NOTICES:-1}" = 0 ] || _role_say note "Renovando as credenciais de $profile..."
+  [ "${ROLEROSTER_RENEW_NOTICES:-0}" = 1 ] && _role_say note "Renovando as credenciais de $profile..."
   _AWS_NO_RENEW=
   if ! _aws_assume_and_share renewed "$profile"; then
     _role_say fail "Não consegui renovar as credenciais; rode role sso. Nova tentativa neste terminal em 5 min."
@@ -504,7 +504,7 @@ _aws_auto_renew() {
   (( _ROLE_NOW >= expires - _AWS_RENEW_MARGIN && _ROLE_NOW >= _AWS_RENEW_RETRY_AT )) || return 0
 
   if (( _ROLE_NOW >= renew_until )); then
-    _role_say note "A renovação automática (12 h) terminou; rode role sso para continuar."
+    [ "${ROLEROSTER_RENEW_NOTICES:-0}" = 1 ] && _role_say note "A renovação automática (12 h) terminou; rode role sso para continuar."
     _AWS_RENEW_RETRY_AT=$(( _ROLE_NOW + 3600 ))  # avisa no maximo uma vez por hora
     return 0
   fi

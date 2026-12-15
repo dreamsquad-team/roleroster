@@ -4,6 +4,10 @@ Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Version
 
 ## [Não lançado]
 
+### Alterado
+- Os avisos da renovação automática vêm **desligados** por padrão. Quem nunca rodou `role notices` passa a não ver mais "Renovando as credenciais..." nem o fim da janela de 12 h; quem já escolheu `on` ou `off` mantém a escolha.
+- O `role notices off` agora desliga também o aviso "A renovação automática (12 h) terminou; rode role sso para continuar." (antes ele continuava aparecendo, apesar de a mensagem do comando dizer que `off` só escondia a linha de andamento). As falhas continuam aparecendo sempre.
+
 ## [1.8.0] - 2026-12-10
 
 ### Adicionado

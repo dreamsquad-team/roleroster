@@ -345,11 +345,12 @@ class NoticesTest(unittest.TestCase):
 
     def test_without_an_argument_it_reports_the_current_state_and_changes_nothing(self):
         self.run_notices(None)
-        self.assertIn("ligados", self.warnings[-1])
+        self.assertIn("desligados", self.warnings[-1])  # o padrao e desligado
         self.assertFalse(self.env_path.exists())
-        os.environ["ROLEROSTER_RENEW_NOTICES"] = "0"
+        os.environ["ROLEROSTER_RENEW_NOTICES"] = "1"
         self.run_notices(None)
-        self.assertIn("desligados", self.warnings[-1])
+        self.assertEqual(self.warnings[-1].count("desligados"), 0)
+        self.assertIn("ligados", self.warnings[-1])
 
     def test_the_parser_accepts_only_on_and_off(self):
         parser = profiles.build_parser()
@@ -422,11 +423,14 @@ class SessionTest(unittest.TestCase):
     def test_a_renewal_reports_only_while_the_notices_are_on(self):
         self.save(self.iso(3600))
         self.warnings.clear()
-        self.save(self.iso(3600), renewed=True)
+        with mock.patch.dict(os.environ, {"ROLEROSTER_RENEW_NOTICES": "1"}):
+            self.save(self.iso(3600), renewed=True)
         self.assertEqual(len(self.warnings), 1)
         self.warnings.clear()
         with mock.patch.dict(os.environ, {"ROLEROSTER_RENEW_NOTICES": "0"}):
             self.save(self.iso(3600), renewed=True)
+        self.assertEqual(self.warnings, [])
+        self.save(self.iso(3600), renewed=True)  # sem a variavel: o padrao tambem fica em silencio
         self.assertEqual(self.warnings, [])
         self.assertEqual(int(profiles.read_session(self.path)["expires"]), self.now + 3600)  # mas grava do mesmo jeito
 

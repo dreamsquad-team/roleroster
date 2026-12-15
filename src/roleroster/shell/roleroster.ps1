@@ -422,7 +422,7 @@ function global:_AwsFollowSharedProfile {
 
 # Renovacao automatica: um terminal por vez (trava) refaz o assume do perfil.
 # Se o login SSO tiver vencido, o proprio assume abre o navegador.
-# `role notices off` esconde so a linha de andamento; falhas e avisos continuam aparecendo.
+# Os avisos de andamento (e o do fim da janela de 12 h) so aparecem com `role notices on`; as falhas sempre aparecem.
 function global:_AwsRenewLocked {
     param([string]$Profile)
     [void](New-Item -ItemType Directory -Force -Path $global:_RoleState)
@@ -439,7 +439,7 @@ function global:_AwsRenewLocked {
         return
     }
     try {
-        if ($env:ROLEROSTER_RENEW_NOTICES -ne '0') { _RoleSay 'note' "Renovando as credenciais de $Profile..." }
+        if ($env:ROLEROSTER_RENEW_NOTICES -eq '1') { _RoleSay 'note' "Renovando as credenciais de $Profile..." }
         $global:_AwsNoRenew = $false
         _AwsAssumeAndShare 'renewed' @($Profile)
         if (-not $global:_RoleOk) {
@@ -469,7 +469,7 @@ function global:_AwsAutoRenew {
     if (-not ($now -ge $expires - $global:_AwsRenewMargin -and $now -ge $global:_AwsRenewRetryAt)) { return }
 
     if ($now -ge $until) {
-        _RoleSay 'note' 'A renovação automática (12 h) terminou; rode role sso para continuar.'
+        if ($env:ROLEROSTER_RENEW_NOTICES -eq '1') { _RoleSay 'note' 'A renovação automática (12 h) terminou; rode role sso para continuar.' }
         $global:_AwsRenewRetryAt = $now + 3600  # avisa no maximo uma vez por hora
         return
     }
