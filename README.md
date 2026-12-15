@@ -343,7 +343,7 @@ O e-mail precisa ser o da conta Atlassian. Se o Confluence recusar o token, o ro
 
 ### Avisos de renovação
 
-`role notices off` esconde a linha "Renovando as credenciais..." que aparece quando a renovação automática roda. Falhas e o aviso de fim da janela de 12 h continuam aparecendo. `role notices on` volta ao normal.
+Os avisos da renovação automática vêm **desligados**: a renovação roda em silêncio. `role notices on` liga a linha "Renovando as credenciais..." e o aviso de fim da janela de 12 h, e `role notices off` volta ao silêncio. As falhas aparecem sempre, com os avisos ligados ou não.
 
 ### Navegador e console
 

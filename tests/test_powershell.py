@@ -111,7 +111,7 @@ class AutoRenewTest(PowerShellTestCase):
         window = self.session()["renew_until"]
         text = self.messages("_AwsAutoRenew")
         self.assertEqual(self.assume_calls(), ["assume g4"])
-        self.assertIn("Renovando as credenciais de g4", text)
+        self.assertNotIn("Renovando", text)  # o aviso de andamento vem desligado
         session = self.session()
         self.assertEqual(session["renew_until"], window)  # a janela de 12 h nao se estende sozinha
         self.assertGreater(int(session["expires"]), time.time() + 3000)
@@ -130,6 +130,7 @@ class AutoRenewTest(PowerShellTestCase):
         self.assertEqual(self.assume_calls(), [])
 
     def test_stops_when_the_12_hour_window_is_over_and_says_so_once(self):
+        (self.home / ".env").write_text("ROLEROSTER_RENEW_NOTICES=1\n")  # o aviso so aparece com role notices on
         self.write_session(expires_in=60, renew_until_in=-10)
         text = self.messages("_AwsAutoRenew; _AwsAutoRenew")
         self.assertEqual(self.assume_calls(), [])
@@ -335,31 +336,39 @@ class CacheAndPreviousTest(PowerShellTestCase):
 
 
 class RenewalNoticesTest(PowerShellTestCase):
-    """`role notices off` esconde so a linha de andamento; falhas e o fim da janela continuam visiveis."""
+    """Os avisos de andamento (Renovando..., fim da janela de 12 h) vem desligados; as falhas sempre aparecem."""
 
     def prefs(self, value):
         (self.home / ".env").write_text(f"ROLEROSTER_RENEW_NOTICES={value}\n")
 
-    def test_the_progress_line_is_shown_by_default(self):
-        self.write_session(expires_in=60)
-        self.assertIn("Renovando as credenciais de g4...", self.messages("_AwsAutoRenew"))
-
-    def test_turned_off_it_renews_in_silence(self):
-        self.prefs("0")
+    def test_it_renews_in_silence_by_default(self):
         self.write_session(expires_in=60)
         text = self.messages("_AwsAutoRenew")
         self.assertEqual(self.assume_calls(), ["assume g4"])
         self.assertNotIn("Renovando", text)
 
-    def test_turned_off_a_failure_is_still_reported(self):
-        self.prefs("0")
+    def test_the_end_of_the_window_is_silent_by_default(self):
+        self.write_session(expires_in=60, renew_until_in=-10)
+        self.assertNotIn("terminou", self.messages("_AwsAutoRenew"))
+
+    def test_a_failure_is_reported_even_with_the_notices_off(self):
         self.write_session(expires_in=60)
         self.assertIn("Não consegui renovar", self.messages("_AwsAutoRenew", STUB_FAIL="1"))
 
-    def test_turned_off_the_end_of_the_window_is_still_reported(self):
-        self.prefs("0")
+    def test_turned_on_the_progress_line_is_shown(self):
+        self.prefs("1")
+        self.write_session(expires_in=60)
+        self.assertIn("Renovando as credenciais de g4...", self.messages("_AwsAutoRenew"))
+
+    def test_turned_on_the_end_of_the_window_is_reported(self):
+        self.prefs("1")
         self.write_session(expires_in=60, renew_until_in=-10)
         self.assertIn("terminou", self.messages("_AwsAutoRenew"))
+
+    def test_turned_off_it_stays_silent(self):
+        self.prefs("0")
+        self.write_session(expires_in=60, renew_until_in=-10)
+        self.assertNotIn("terminou", self.messages("_AwsAutoRenew"))
 
     def test_the_env_file_wins_over_what_the_terminal_already_exports(self):
         self.prefs("0")
@@ -368,10 +377,10 @@ class RenewalNoticesTest(PowerShellTestCase):
 
     def test_role_notices_changes_the_current_terminal_right_away(self):
         self.write_session(expires_in=60)
-        out, err = self.ps('role notices off; Write-Output "N=$env:ROLEROSTER_RENEW_NOTICES"; _AwsAutoRenew')
-        self.assertIn("N=0", out)
-        self.assertNotIn("Renovando", out + err)
-        self.assertIn("ROLEROSTER_RENEW_NOTICES=0", (self.home / ".env").read_text())
+        out, err = self.ps('role notices on; Write-Output "N=$env:ROLEROSTER_RENEW_NOTICES"; _AwsAutoRenew')
+        self.assertIn("N=1", out)
+        self.assertIn("Renovando", out + err)
+        self.assertIn("ROLEROSTER_RENEW_NOTICES=1", (self.home / ".env").read_text())
 
 
 class PortabilityTest(PowerShellTestCase):

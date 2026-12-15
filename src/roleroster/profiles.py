@@ -304,8 +304,8 @@ def cmd_preset(args, console=None):
 
 
 def cmd_notices(args):
-    """Liga ou desliga a linha de andamento da renovacao automatica ("Renovando as credenciais...")."""
-    enabled = os.environ.get("ROLEROSTER_RENEW_NOTICES", "1") != "0"
+    """Liga ou desliga os avisos de andamento da renovacao automatica (desligados por padrao)."""
+    enabled = os.environ.get("ROLEROSTER_RENEW_NOTICES", "0") == "1"
     if args.state is None:
         state = "ligados" if enabled else "desligados"
         warn(ui.note_line(f"Avisos de renovação {state}. Mude com role notices on ou role notices off."))
@@ -315,7 +315,7 @@ def cmd_notices(args):
     if turn_on:
         warn(ui.ok_line("Avisos de renovação ligados"))
     else:
-        warn(ui.ok_line("Avisos de renovação desligados (falhas e o fim da janela de 12 h continuam aparecendo)"))
+        warn(ui.ok_line("Avisos de renovação desligados (as falhas continuam aparecendo)"))
     return 0
 
 
@@ -475,7 +475,7 @@ def cmd_session_save(args):
     write_session(SESSION_FILE, session)
     if not args.renewed:
         warn(ui.ok_line(describe_session({k: str(v) for k, v in session.items()}, now)))
-    elif os.environ.get("ROLEROSTER_RENEW_NOTICES", "1") != "0":  # renovacao e rotina: respeita `role notices`
+    elif os.environ.get("ROLEROSTER_RENEW_NOTICES", "0") == "1":  # renovacao e rotina: so avisa com `role notices on`
         warn(ui.ok_line(f"{args.profile} renovado, válido até {clock(expires)} ({humanize(expires - now)})"))
     return 0
 
@@ -795,7 +795,11 @@ def build_parser():
     preset_parser.add_argument("-r", "--remove", action="store_true", help="remove o preset instalado")
     preset_parser.add_argument("-y", "--yes", action="store_true", help="instala sem pedir confirmação")
     preset_parser.set_defaults(run=cmd_preset)
-    notices = command("notices", "Liga ou desliga a linha \"Renovando as credenciais...\" da renovação automática.")
+    notices = command(
+        "notices",
+        "Liga ou desliga os avisos da renovação automática: a linha \"Renovando as credenciais...\" e o fim da janela "
+        "de 12 h. Vem desligado; as falhas sempre aparecem.",
+    )
     notices.add_argument("state", nargs="?", choices=("on", "off"), metavar="on|off")
     notices.set_defaults(run=cmd_notices)
     command("open-console").set_defaults(run=cmd_open_console)
